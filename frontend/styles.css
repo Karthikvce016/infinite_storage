@@ -1,11 +1,13 @@
 /* ══════════════════════════════════════════════════════════════════
    Telegram Drive — Design System
    ──────────────────────────────────────────────────────────────────
-   Three interfaces, switchable at any time:
+   Four interfaces, switchable at any time:
      • liquid light  → "Sakura Breeze"  · porcelain base, oily
                        HackerRank-style washes, falling petals
      • liquid dark   → "Deep Slate"     · blue-black, Tokyo Night accent
      • terminal      → "Phosphor"       · restrained green on black, no glow
+     • sakura        → "Blood Eclipse"  · pure black, blood crimson, bone
+                       white, a blood moon and drifting scarlet petals
    Every component is token-driven; the theme blocks at the bottom
    only remap tokens (plus a few structural touches).
    ══════════════════════════════════════════════════════════════════ */
@@ -2327,6 +2329,287 @@ body::after {
 [data-ui="terminal"] .item-count { font-family: var(--mono); }
 [data-ui="terminal"] .item-count::before { content: "▸ "; color: var(--accent); }
 [data-ui="terminal"] .user-chip::before { content: "@"; opacity: .55; }
+
+/* ══════════════════════════════════════════════════════════════
+   ══  SAKURA  ══  "Blood Eclipse" — pure black · blood crimson · bone
+   Ported from the cinematic crimson-sakura reference: one blood-red
+   ink on true black, Cormorant Garamond display type, IBM Plex Mono
+   micro-labels, a blood moon over drifting fog, film grain, and
+   scarlet petals riding the wind.
+   ══════════════════════════════════════════════════════════════ */
+[data-ui="sakura"] {
+    --font-display: "Cormorant Garamond", "Shippori Mincho", Georgia, serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --bg: #050103;
+    --bg-gradient: linear-gradient(180deg, #0a0205 0%, #050103 52%, #020001 100%);
+    --bg-blobs: none;
+    --veil: rgba(3, 0, 2, .72);
+
+    --panel: rgba(12, 2, 5, .74);
+    --panel-2: rgba(9, 1, 4, .92);
+    --panel-solid: #0b0205;
+    --card: rgba(26, 5, 12, .56);
+    --card-hover: rgba(48, 9, 20, .82);
+    --well: rgba(7, 1, 3, .80);
+
+    --line: rgba(244, 239, 236, .12);
+    --line-soft: rgba(244, 239, 236, .07);
+    --edge: inset 0 1px 0 rgba(255, 143, 160, .06);
+
+    --txt: #f4efec;
+    --txt-2: #c0b3b7;
+    --txt-3: #877a80;
+
+    --accent: #ff2443;
+    --accent-2: #ff8fa0;
+    --accent-soft: rgba(255, 36, 67, .13);
+    --accent-line: rgba(255, 36, 67, .44);
+    --on-accent: #fff;
+
+    --danger: #ff5a3c;
+    --danger-soft: rgba(255, 90, 60, .14);
+    --ok: #93b58f;
+    --warn: #d9a05b;
+
+    --r-xs: 2px;
+    --r-sm: 2px;
+    --r-md: 3px;
+    --r-lg: 4px;
+    --r-xl: 6px;
+    --r-full: 3px;
+
+    --blur: 18px;
+    --sat: 130%;
+    --shadow-1: 0 2px 10px rgba(0, 0, 0, .55);
+    --shadow-2: 0 18px 50px rgba(0, 0, 0, .72);
+}
+
+/* True black ground: film grain + cinema vignette over the gradient */
+[data-ui="sakura"] body::before {
+    background:
+        url("data:image/svg+xml,%3Csvg viewBox='0 0 300 300' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E") 0 0 / 300px 300px,
+        radial-gradient(ellipse 130% 100% at 50% 40%, transparent 58%, rgba(0, 0, 0, .5) 100%),
+        linear-gradient(180deg, rgba(0, 0, 0, .34) 0%, transparent 11%, transparent 88%, rgba(0, 0, 0, .4) 100%),
+        var(--bg-gradient);
+}
+[data-ui="sakura"] body::after { opacity: 0; animation: none; background: none; }
+
+/* Drifting crimson fog (reuses the ambient-field element) */
+[data-ui="sakura"] .ambient-field {
+    display: block;
+    position: fixed;
+    inset: -25%;
+    z-index: 0;
+    pointer-events: none;
+}
+[data-ui="sakura"] .ambient-field::before,
+[data-ui="sakura"] .ambient-field::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+}
+[data-ui="sakura"] .ambient-field::before {
+    background:
+        radial-gradient(46vw 40vw at 24% 28%, rgba(150, 10, 34, .17), transparent 68%),
+        radial-gradient(38vw 34vw at 78% 14%, rgba(255, 36, 67, .10), transparent 66%),
+        radial-gradient(40vw 36vw at 88% 76%, rgba(110, 6, 26, .18), transparent 70%);
+    filter: blur(74px);
+    animation: oilyDriftA 54s cubic-bezier(.45, .05, .55, .95) infinite alternate;
+}
+[data-ui="sakura"] .ambient-field::after {
+    background:
+        radial-gradient(36vw 32vw at 46% 84%, rgba(196, 10, 40, .13), transparent 70%),
+        radial-gradient(30vw 28vw at 10% 60%, rgba(90, 4, 22, .16), transparent 70%),
+        radial-gradient(26vw 24vw at 94% 38%, rgba(255, 36, 67, .09), transparent 68%);
+    filter: blur(86px);
+    animation: oilyDriftB 68s cubic-bezier(.45, .05, .55, .95) infinite alternate;
+}
+
+/* Wind ribbons + petals ride the scene; scarlet on black */
+[data-ui="sakura"] #wind-ribbons { display: block; opacity: .8; }
+[data-ui="sakura"] #sakura-layer { display: block; }
+
+/* ── Blood moon ── */
+#sakura-moon {
+    position: fixed;
+    top: 50%;
+    right: 6vw;
+    width: min(44vmin, 540px);
+    height: min(44vmin, 540px);
+    transform: translateY(-54%);
+    z-index: 0;
+    pointer-events: none;
+    display: none;
+}
+[data-ui="sakura"] #sakura-moon { display: block; }
+#sakura-moon > span { position: absolute; border-radius: 50%; }
+#sakura-moon .moon-corona {
+    inset: -46%;
+    background: radial-gradient(circle, rgba(255, 36, 67, .22) 0%, rgba(196, 10, 40, .10) 28%, rgba(120, 6, 26, .05) 48%, transparent 68%);
+    animation: sakuraMoonPulse 9s ease-in-out infinite;
+}
+#sakura-moon .moon-disc {
+    inset: 0;
+    background: radial-gradient(circle at 38% 32%, rgba(255, 71, 86, .2) 0%, #ff2443 9%, #d3102d 22%, #7a0a1c 44%, #2c040d 64%, #0a0105 79%, #020001 86%);
+    box-shadow:
+        0 0 60px 8px rgba(255, 36, 67, .13),
+        0 0 160px 30px rgba(196, 10, 40, .2),
+        0 0 320px 84px rgba(196, 10, 40, .1),
+        inset -18px -24px 80px rgba(0, 0, 0, .85),
+        inset 12px 16px 60px rgba(255, 90, 105, .14);
+    animation: sakuraMoonPulse 9s ease-in-out infinite;
+}
+#sakura-moon .moon-ring {
+    inset: -12%;
+    border: 1px solid rgba(255, 36, 67, .15);
+    animation: sakuraOrbit 80s linear infinite;
+}
+#sakura-moon .moon-ring i {
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 5px;
+    height: 5px;
+    margin-left: -2.5px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 14px 3px rgba(255, 36, 67, .8);
+}
+@keyframes sakuraMoonPulse {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.16); }
+}
+@keyframes sakuraOrbit { to { transform: rotate(360deg); } }
+
+/* Panes are translucent black-crimson films over the scene */
+[data-ui="sakura"] .sidebar-pane,
+[data-ui="sakura"] .inspector-pane {
+    background: linear-gradient(174deg,
+        rgba(11, 2, 5, .58),
+        rgba(5, 1, 2, .38) 34%,
+        rgba(14, 3, 7, .5) 68%,
+        rgba(4, 1, 2, .56));
+    border-color: rgba(255, 36, 67, .13);
+}
+[data-ui="sakura"] .topbar,
+[data-ui="sakura"] .login-header-bar {
+    background: linear-gradient(180deg, rgba(8, 1, 4, .8), rgba(8, 1, 4, .42));
+    border-color: rgba(255, 36, 67, .15);
+}
+[data-ui="sakura"] .side-card {
+    background: rgba(14, 3, 7, .52);
+    border-color: rgba(255, 36, 67, .16);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+}
+
+/* Floating windows carry a blood hairline and an ember bloom */
+[data-ui="sakura"] .action-dock,
+[data-ui="sakura"] .modal-card,
+[data-ui="sakura"] .menu,
+[data-ui="sakura"] .td-toast,
+[data-ui="sakura"] .quick-look-card {
+    border-color: rgba(255, 36, 67, .24);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .7), 0 0 34px rgba(196, 10, 40, .1);
+}
+
+/* Cormorant display type + mono micro-labels — the reference voice */
+[data-ui="sakura"] .brand-text,
+[data-ui="sakura"] .login-title,
+[data-ui="sakura"] .current-heading,
+[data-ui="sakura"] .empty-title,
+[data-ui="sakura"] .modal-card h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: 0;
+}
+[data-ui="sakura"] .brand-text { font-size: 1.12rem; }
+[data-ui="sakura"] .login-title { font-size: 2.2rem; }
+[data-ui="sakura"] .current-heading { font-size: 1.68rem; }
+[data-ui="sakura"] .brand-text,
+[data-ui="sakura"] .login-title,
+[data-ui="sakura"] .current-heading { text-shadow: 0 0 32px rgba(255, 36, 67, .32); }
+[data-ui="sakura"] .brand-caret {
+    display: inline-block;
+    color: var(--accent);
+    margin-left: 2px;
+    animation: blink 1.15s steps(1) infinite;
+}
+[data-ui="sakura"] .brand-mark { box-shadow: 0 0 20px rgba(255, 36, 67, .35), var(--shadow-1); }
+[data-ui="sakura"] .side-label,
+[data-ui="sakura"] .section-label { letter-spacing: .2em; }
+[data-ui="sakura"] .field-title {
+    font-family: var(--mono);
+    font-size: .68rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--txt-2);
+}
+[data-ui="sakura"] .card-corner-watermark { color: rgba(255, 90, 110, .55); letter-spacing: .22em; }
+
+/* Blood-gradient primaries with an ember glow */
+[data-ui="sakura"] .btn-primary,
+[data-ui="sakura"] .dock-btn-primary,
+[data-ui="sakura"] .inspector-action-btn.primary,
+[data-ui="sakura"] .login-btn {
+    background: linear-gradient(105deg, #8e061d, var(--accent));
+    border-color: rgba(255, 36, 67, .55);
+    color: #fff;
+    box-shadow: 0 0 26px rgba(255, 36, 67, .22), inset 0 0 18px rgba(0, 0, 0, .35);
+}
+[data-ui="sakura"] .btn-primary:hover,
+[data-ui="sakura"] .dock-btn-primary:hover,
+[data-ui="sakura"] .inspector-action-btn.primary:hover,
+[data-ui="sakura"] .login-btn:hover {
+    background: linear-gradient(105deg, #5c0413, #a0071f);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 0 44px rgba(255, 36, 67, .4), inset 0 0 18px rgba(0, 0, 0, .35);
+}
+[data-ui="sakura"] .btn-primary:active,
+[data-ui="sakura"] .dock-btn-primary:active,
+[data-ui="sakura"] .inspector-action-btn.primary:active,
+[data-ui="sakura"] .login-btn:active { transform: translateY(0); }
+
+/* Card hover: a blood ring, no elevation theatrics */
+[data-ui="sakura"] .file-grid-card:hover,
+[data-ui="sakura"] .file-grid-card.selected {
+    border-color: rgba(255, 36, 67, .35);
+    box-shadow: 0 0 0 1px var(--accent-line), 0 14px 34px rgba(90, 2, 18, .35);
+}
+
+/* Login panel: black glass with a blood rim and a soft ember bloom */
+[data-ui="sakura"] .login-card {
+    background:
+        radial-gradient(120% 90% at 84% -12%, rgba(196, 10, 40, .18), transparent 56%),
+        linear-gradient(168deg, rgba(15, 3, 7, .9), rgba(4, 1, 2, .84));
+    border: 1px solid rgba(255, 36, 67, .3);
+    box-shadow:
+        0 0 70px rgba(255, 36, 67, .12),
+        0 26px 70px rgba(0, 0, 0, .72),
+        inset 0 1px 0 rgba(255, 143, 160, .07);
+}
+[data-ui="sakura"] .login-mark {
+    background: rgba(255, 36, 67, .08);
+    border-color: rgba(255, 36, 67, .32);
+    box-shadow: 0 0 26px rgba(255, 36, 67, .2);
+}
+
+/* Scroll + selection read as blood on ink */
+[data-ui="sakura"] ::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #3d0512, #1a0208);
+    background-clip: padding-box;
+}
+[data-ui="sakura"] ::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #6f0a1e, #c40a28);
+    background-clip: padding-box;
+}
+[data-ui="sakura"] ::selection { background: var(--accent); color: #050203; }
+
+@media (max-width: 780px) {
+    #sakura-moon { right: -8vw; opacity: .75; }
+}
 
 /* ══════════════════════════════════════════════════════════════
    ══  CHOREOGRAPHY  ══  entrance stagger + tactile hovers

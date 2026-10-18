@@ -2,7 +2,8 @@
  * app.js — Telegram Drive
  *
  * Features
- * - Three switchable appearances: terminal (green CRT), liquid glass light & dark
+ * - Four switchable appearances: terminal (green CRT), liquid glass light
+ *   & dark, sakura "blood eclipse" (black / blood crimson / bone)
  * - 3-pane workspace: folder sidebar, browser (card grid + list table), details inspector
  * - Live search, category filters, sorting, drag & drop uploads
  * - Quick Look (Space) and a Google-Photos-style gallery viewer with side-by-side,
@@ -95,16 +96,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 // ══════════════════════════════════════════════
-//  Appearance — terminal · liquid light · liquid dark
+//  Appearance — terminal · liquid light · liquid dark · sakura
 //  (the same preference drives <html data-ui> + <html data-mode>,
 //   which the stylesheet maps onto its design tokens)
 // ══════════════════════════════════════════════
 const APPEARANCE_KEY = "td.appearance";
-const APPEARANCES = ["terminal", "liquid-light", "liquid-dark"];
+const APPEARANCES = ["terminal", "liquid-light", "liquid-dark", "sakura"];
 const APPEARANCE_TINT = {
     "terminal": "#070a08",
     "liquid-light": "#f4f7f5",
     "liquid-dark": "#070204",
+    "sakura": "#050103",
 };
 
 function readStoredAppearance() {
@@ -117,7 +119,9 @@ function applyAppearance(name) {
     const appearance = APPEARANCES.includes(name) ? name : "liquid-light";
     const root = document.documentElement;
 
-    root.dataset.ui = appearance === "terminal" ? "terminal" : "liquid";
+    root.dataset.ui =
+        appearance === "terminal" ? "terminal" :
+        appearance === "sakura" ? "sakura" : "liquid";
     root.dataset.mode = appearance === "liquid-light" ? "light" : "dark";
 
     try { localStorage.setItem(APPEARANCE_KEY, appearance); } catch (_) { }
@@ -183,6 +187,11 @@ function initAmbientField() {
     canvas.id = "sakura-layer";
     canvas.setAttribute("aria-hidden", "true");
     document.body.insertBefore(canvas, svg ? svg.nextSibling : field.nextSibling);
+
+    // The blood moon sits between the fog and the petal layer, so
+    // petals drift across its face (sakura theme only).
+    const moon = document.getElementById("sakura-moon");
+    if (moon) document.body.insertBefore(moon, canvas);
 
     initSakuraPetals(canvas);
     initLiquidBackdrop();
@@ -576,8 +585,8 @@ function initSakuraPetals(canvas) {
         if (!running) return;
         const root = document.documentElement;
         const ui = root.dataset.ui;
-        const dark = ui === "liquid" && root.dataset.mode === "dark";
-        if (ui !== "liquid") {
+        const dark = ui === "sakura" || (ui === "liquid" && root.dataset.mode === "dark");
+        if (ui !== "liquid" && ui !== "sakura") {
             raf = requestAnimationFrame(tick);
             return;
         }
