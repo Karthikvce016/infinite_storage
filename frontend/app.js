@@ -260,16 +260,33 @@ const els = {
 // ═══════════════════════════════════════════════════════════════
 //  Toasts, Sync Indicator & HTTP Wrapper
 // ═══════════════════════════════════════════════════════════════
+function sanitizeErrorMessage(raw, fallback = "Request failed") {
+    const s = String(raw || "").trim();
+    if (!s) return fallback;
+    if (s.startsWith("<") || s.includes("__cf_chl") || s.includes("Just a moment")) {
+        return "Server protection check triggered — please refresh in a moment.";
+    }
+    const clean = s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean) return fallback;
+    return clean.length > 140 ? `${clean.slice(0, 137)}…` : clean;
+}
+
 function showToast(message, kind = "info") {
+    const text = sanitizeErrorMessage(message, "Done");
+    const existing = Array.from(els.toastContainer.children);
+    if (existing.some((el) => el.textContent === text)) return;
+    while (els.toastContainer.children.length >= 2) {
+        els.toastContainer.firstElementChild.remove();
+    }
     const t = document.createElement("div");
     t.className = `ed-toast ${kind}`;
-    t.textContent = message;
+    t.textContent = text;
     els.toastContainer.appendChild(t);
     setTimeout(() => {
         t.style.opacity = "0";
         t.style.transition = "opacity 0.22s ease";
         setTimeout(() => t.remove(), 240);
-    }, 3200);
+    }, 3400);
 }
 
 function setSyncBusy(busy, label) {
@@ -287,11 +304,18 @@ async function apiJson(url, opts = {}) {
         showLogin();
         throw new Error("Session expired");
     }
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
     const text = await res.text();
+    if (ctype.includes("text/html") || text.trimStart().startsWith("<")) {
+        if (!res.ok) {
+            throw new Error(sanitizeErrorMessage(text, `HTTP ${res.status}`));
+        }
+        throw new Error("Unexpected HTML response from server.");
+    }
     let data = null;
     try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
     if (!res.ok) {
-        throw new Error(data?.detail || data?.message || `Request failed (${res.status})`);
+        throw new Error(sanitizeErrorMessage(data?.detail || data?.message, `Request failed (${res.status})`));
     }
     return data;
 }
@@ -468,9 +492,9 @@ async function loadCurrentView() {
             state.counts.total_files = lib.total_files ?? state.files.length;
             state.counts.total_folders = lib.total_folders ?? state.folders.length;
             state.counts.trashed_count = lib.trashed_count ?? 0;
+            state.counts.starred_count = state.files.filter((f) => f.is_starred).length;
             state.currentFolderName = "Everything";
             state.breadcrumbs = [];
-            refreshStarCountQuietly();
         } else {
             const view = await apiJson(`/api/folders/view?folder_id=${encodeURIComponent(state.currentFolderId)}`);
             state.folders = view.folders || [];
@@ -670,8 +694,9 @@ function buildFolderPeekHtml(folder) {
         const cls = idx === 0 ? "peek-back" : "peek-front";
         const ext = getFileExt(pf.name);
         if (isImageExt(ext) || isVideoExt(ext) || isPdfExt(ext) || isOfficeExt(ext)) {
-            const url = `/api/folders/${pf.folder_id}/thumbnail/${pf.id}`;
-            return `<div class="ed-peek-thumb ${cls}"><img src="${url}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode(''))"></div>`;
+            const url = `/api/folders/${pf.folder_id}/thumbnail/${encodeURIComponent(pf.id)}`;
+            const safeTitle = escapeAttr(pf.name);
+            return `<div class="ed-peek-thumb ${cls}"><img src="${url}" alt="" loading="lazy" onerror="var d=document.createElement('div');d.className='ed-peek-doc-mini';d.innerHTML='<span>'+${JSON.stringify(safeTitle)}+'</span><i></i><i></i>';this.replaceWith(d);"></div>`;
         }
         return `<div class="ed-peek-thumb ${cls}"><div class="ed-peek-doc-mini"><span>${escapeHtml(pf.name)}</span><i></i><i></i></div></div>`;
     }).join("");
@@ -794,6 +819,14 @@ function bindCategoryTabs(container) {
     });
 }
 
+function buildFallbackCoverNode(file) {
+    const ext = (getFileExt(file.name).replace(".", "") || "FILE").toUpperCase();
+    const div = document.createElement("div");
+    div.className = "ed-fallback-cover";
+    div.innerHTML = `${getFileIconSvg(file.name)}<span>${escapeHtml(ext)}</span>`;
+    return div;
+}
+
 function buildFileCard(file) {
     const key = fileKey(file);
     const ext = getFileExt(file.name);
@@ -807,15 +840,15 @@ function buildFileCard(file) {
     </button>`;
 
     let coverInner = "";
-    const thumbUrl = `/api/folders/${file.folder_id}/thumbnail/${file.id}`;
+    const thumbUrl = `/api/folders/${file.folder_id}/thumbnail/${encodeURIComponent(file.id)}`;
 
     if (isImageExt(ext)) {
-        const previewFallback = `/api/folders/${file.folder_id}/preview/${file.id}`;
-        coverInner = `<img class="ed-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${previewFallback}';}">`;
+        coverInner = `<img class="ed-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" data-img-fallback="1">`;
     } else if (isVideoExt(ext)) {
         const dur = file.duration_str ? escapeHtml(file.duration_str) : "Video";
         coverInner = `
-            <img class="ed-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy">
+            <div class="ed-video-fallback"></div>
+            <img class="ed-cover-img" style="position:absolute;inset:0;" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" data-video-thumb="1">
             <div class="ed-play-overlay"><span class="ed-play-circle"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.4 13 8l-8 4.6V3.4Z"/></svg></span></div>
             <span class="ed-duration-badge" data-duration-for="${escapeAttr(key)}">${dur}</span>
         `;
@@ -845,8 +878,10 @@ function buildFileCard(file) {
 
     card.innerHTML = `
         <div class="ed-cover-box">
-            ${starBtn}
-            ${coverInner}
+            <div class="ed-cover-stage">
+                ${starBtn}
+                ${coverInner}
+            </div>
         </div>
         <div class="ed-card-meta">
             <div class="ed-card-name" title="${escapeAttr(file.name)}">${escapeHtml(file.name)}</div>
@@ -854,16 +889,41 @@ function buildFileCard(file) {
         </div>
     `;
 
+    // Image card fallback: try preview URL once, then clean icon card (never Safari [?])
+    const rasterImg = card.querySelector("img[data-img-fallback]");
+    if (rasterImg) {
+        const previewFallback = `/api/folders/${file.folder_id}/preview/${encodeURIComponent(file.id)}`;
+        rasterImg.addEventListener("error", () => {
+            if (!rasterImg.dataset.fb) {
+                rasterImg.dataset.fb = "1";
+                rasterImg.src = previewFallback;
+                return;
+            }
+            const stage = rasterImg.parentElement;
+            rasterImg.remove();
+            if (stage) stage.appendChild(buildFallbackCoverNode(file));
+        });
+    }
+
+    // Video card fallback: keep dark film frame behind play icon if 1st frame isn't ready yet
+    const videoImg = card.querySelector("img[data-video-thumb]");
+    if (videoImg) {
+        videoImg.addEventListener("error", () => {
+            videoImg.remove();
+        }, { once: true });
+    }
+
     // Fallback if PDF/Office thumbnail is missing: render miniature paper peek instead
     const docImg = card.querySelector("img[data-doc-thumb]");
     if (docImg) {
         docImg.addEventListener("error", () => {
-            const box = docImg.parentElement;
-            if (!box) return;
+            const stage = docImg.parentElement;
+            if (!stage) return;
             docImg.remove();
             const wrap = document.createElement("div");
+            wrap.style.cssText = "width:100%;height:100%;";
             wrap.innerHTML = buildDocCoverSkeleton(file);
-            if (wrap.firstElementChild) box.appendChild(wrap.firstElementChild);
+            if (wrap.firstElementChild) stage.appendChild(wrap.firstElementChild);
             hydrateCardPeek(card, file);
         }, { once: true });
     }
@@ -934,17 +994,41 @@ function buildSheetCoverSkeleton(file) {
     `;
 }
 
+let peekActiveCount = 0;
+const peekTaskQueue = [];
+
+function runWithPeekThrottle(fn) {
+    return new Promise((resolve) => {
+        const exec = () => {
+            peekActiveCount++;
+            Promise.resolve()
+                .then(fn)
+                .then(resolve, () => resolve(null))
+                .finally(() => {
+                    peekActiveCount = Math.max(0, peekActiveCount - 1);
+                    if (peekTaskQueue.length) {
+                        const next = peekTaskQueue.shift();
+                        setTimeout(next, 45);
+                    }
+                });
+        };
+        if (peekActiveCount < 2) exec();
+        else peekTaskQueue.push(exec);
+    });
+}
+
 function fetchPeekCached(file) {
     const key = fileKey(file);
     if (peekCache.has(key)) return Promise.resolve(peekCache.get(key));
     if (peekInFlight.has(key)) return peekInFlight.get(key);
-    const p = apiJson(`/api/folders/${file.folder_id}/peek/${file.id}`)
-        .then((data) => {
-            peekCache.set(key, data);
-            return data;
-        })
-        .catch(() => null)
-        .finally(() => peekInFlight.delete(key));
+    const p = runWithPeekThrottle(() =>
+        apiJson(`/api/folders/${file.folder_id}/peek/${encodeURIComponent(file.id)}`)
+            .then((data) => {
+                peekCache.set(key, data);
+                return data;
+            })
+            .catch(() => null)
+    ).finally(() => peekInFlight.delete(key));
     peekInFlight.set(key, p);
     return p;
 }
@@ -1010,9 +1094,10 @@ function buildListTable(files) {
         row.className = `ed-list-row${state.selectedKeys.has(key) ? " selected" : ""}`;
         row.dataset.key = key;
 
+        const thumbUrl = `/api/folders/${file.folder_id}/thumbnail/${encodeURIComponent(file.id)}`;
         const showImg = isImageExt(getFileExt(file.name)) || isVideoExt(getFileExt(file.name)) || isPdfExt(getFileExt(file.name));
         const thumbHtml = showImg
-            ? `<img src="/api/folders/${file.folder_id}/thumbnail/${file.id}" alt="" loading="lazy" onerror="this.remove()">`
+            ? `<img src="${thumbUrl}" alt="" loading="lazy" onerror="this.remove()">`
             : escapeHtml(ext.slice(0, 4));
 
         row.innerHTML = `
@@ -1107,7 +1192,7 @@ function renderTrashView() {
             await loadCurrentView();
         };
         row.querySelector(".perm-file-btn").onclick = async () => {
-            await apiJson(`/api/folders/${file.folder_id}/files/${file.id}?permanent=1`, { method: "DELETE" });
+            await apiJson(`/api/folders/${file.folder_id}/files/${encodeURIComponent(file.id)}?permanent=1`, { method: "DELETE" });
             showToast(`Permanently deleted “${file.name}”`, "info");
             await loadCurrentView();
         };
@@ -1248,7 +1333,7 @@ async function toggleStarFile(file) {
 }
 
 function downloadFile(file) {
-    const url = `/api/folders/${file.folder_id}/download/${file.id}`;
+    const url = `/api/folders/${file.folder_id}/download/${encodeURIComponent(file.id)}`;
     const a = document.createElement("a");
     a.href = url;
     a.download = file.name;
@@ -1272,7 +1357,7 @@ async function moveFilesToTrash(files) {
     if (!files.length) return;
     try {
         for (const f of files) {
-            await apiJson(`/api/folders/${f.folder_id}/files/${f.id}?permanent=0`, { method: "DELETE" });
+            await apiJson(`/api/folders/${f.folder_id}/files/${encodeURIComponent(f.id)}?permanent=0`, { method: "DELETE" });
         }
         showToast(`Moved ${files.length === 1 ? `“${files[0].name}”` : `${files.length} files`} to Trash`, "info");
         await loadCurrentView();
@@ -1579,8 +1664,8 @@ function openQuickLook(file) {
     touchFileOpened(file);
 
     const ext = getFileExt(file.name);
-    const previewUrl = `/api/folders/${file.folder_id}/preview/${file.id}`;
-    const downloadUrl = `/api/folders/${file.folder_id}/download/${file.id}`;
+    const previewUrl = `/api/folders/${file.folder_id}/preview/${encodeURIComponent(file.id)}`;
+    const downloadUrl = `/api/folders/${file.folder_id}/download/${encodeURIComponent(file.id)}`;
 
     els.modalBox.innerHTML = `
         <div class="ed-ql-head">
@@ -1691,8 +1776,8 @@ function renderGallerySlide() {
     touchFileOpened(file);
     els.galleryFilename.textContent = file.name;
     els.galleryCounter.textContent = `${galleryState.idx + 1} / ${galleryState.items.length}`;
-    const url = `/api/folders/${file.folder_id}/preview/${file.id}`;
-    els.galleryDownloadBtn.href = `/api/folders/${file.folder_id}/download/${file.id}`;
+    const url = `/api/folders/${file.folder_id}/preview/${encodeURIComponent(file.id)}`;
+    els.galleryDownloadBtn.href = `/api/folders/${file.folder_id}/download/${encodeURIComponent(file.id)}`;
     els.galleryDownloadBtn.download = file.name;
     els.galleryStage.innerHTML = `<img src="${url}" alt="${escapeAttr(file.name)}" style="transform:scale(${galleryState.zoom})">`;
 }

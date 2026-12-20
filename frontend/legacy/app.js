@@ -1167,28 +1167,51 @@ function renderFilesView() {
 }
 
 const legacyPeekCache = new Map();
+let legacyPeekActive = 0;
+const legacyPeekQueue = [];
+
+function enqueueLegacyPeek(fn) {
+    return new Promise((resolve) => {
+        const run = () => {
+            legacyPeekActive++;
+            Promise.resolve()
+                .then(fn)
+                .then(resolve, () => resolve(null))
+                .finally(() => {
+                    legacyPeekActive = Math.max(0, legacyPeekActive - 1);
+                    if (legacyPeekQueue.length) {
+                        const nxt = legacyPeekQueue.shift();
+                        setTimeout(nxt, 45);
+                    }
+                });
+        };
+        if (legacyPeekActive < 2) run();
+        else legacyPeekQueue.push(run);
+    });
+}
 
 function fetchLegacyPeek(fileId) {
     const key = `${currentFolderId}:${fileId}`;
     if (legacyPeekCache.has(key)) return Promise.resolve(legacyPeekCache.get(key));
-    return fetch(`/api/folders/${currentFolderId}/peek/${encodeURIComponent(fileId)}`)
-        .then(r => (r.ok ? r.json() : null))
-        .then(data => {
-            if (data) legacyPeekCache.set(key, data);
-            return data;
-        })
-        .catch(() => null);
+    return enqueueLegacyPeek(() =>
+        fetch(`/api/folders/${currentFolderId}/peek/${encodeURIComponent(fileId)}`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (data) legacyPeekCache.set(key, data);
+                return data;
+            })
+            .catch(() => null)
+    );
 }
 
 function buildLegacyCoverHtml(file, ext, iconSvg) {
     const thumbUrl = `/api/folders/${currentFolderId}/thumbnail/${encodeURIComponent(file.id)}`;
-    const fallbackUrl = previewSrc(file);
     if (IMAGE_EXTS.includes(ext)) {
-        return `<img class="thumb-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${fallbackUrl}';}">`;
+        return `<img class="thumb-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" data-legacy-img="1">`;
     }
     if (VIDEO_EXTS.includes(ext)) {
         return `
-            <img class="thumb-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy">
+            <img class="thumb-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" onerror="this.remove()">
             <div class="thumb-play-overlay"><span class="thumb-play-circle"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.4 13 8l-8 4.6V3.4Z"/></svg></span></div>
             <span class="thumb-duration-badge" data-legacy-dur="${escapeAttr(file.id)}">${escapeHtml(file.duration_str || "Video")}</span>
         `;
@@ -1208,6 +1231,19 @@ function buildLegacyCoverHtml(file, ext, iconSvg) {
 }
 
 function hydrateLegacyCardCover(card, file, ext) {
+    const imgEl = card.querySelector("img[data-legacy-img]");
+    if (imgEl) {
+        imgEl.addEventListener("error", () => {
+            if (!imgEl.dataset.fb) {
+                imgEl.dataset.fb = "1";
+                imgEl.src = previewSrc(file);
+                return;
+            }
+            const box = imgEl.parentElement;
+            imgEl.remove();
+            if (box) box.innerHTML = getFileIconSvg(ext);
+        });
+    }
     const docImg = card.querySelector("img[data-legacy-doc-img]");
     if (docImg) {
         docImg.addEventListener("error", () => {
