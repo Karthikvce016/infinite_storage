@@ -1124,7 +1124,18 @@ button {
 .ed-video-fallback {
     width: 100%;
     height: 100%;
-    background: linear-gradient(145deg, #252436 0%, #151420 100%);
+    background: var(--well);
+}
+.ed-cover-loading {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(110deg, var(--well) 30%, color-mix(in srgb, var(--well) 60%, var(--line)) 50%, var(--well) 70%);
+    background-size: 200% 100%;
+    animation: edShimmer 1.4s ease-in-out infinite;
+}
+@keyframes edShimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
 }
 
 .ed-card:hover .ed-cover-box {

@@ -151,6 +151,84 @@ const state = {
 
 const peekCache = new Map();
 const peekInFlight = new Map();
+const coverBlobCache = new Map();      // url -> objectURL | "FAIL"
+const coverBlobInFlight = new Map();   // url -> Promise<string | null>
+let coverActiveCount = 0;
+const coverTaskQueue = [];
+
+function runWithCoverThrottle(fn) {
+    return new Promise((resolve) => {
+        const exec = () => {
+            coverActiveCount++;
+            Promise.resolve()
+                .then(fn)
+                .then(resolve, () => resolve(null))
+                .finally(() => {
+                    coverActiveCount = Math.max(0, coverActiveCount - 1);
+                    if (coverTaskQueue.length) {
+                        const nxt = coverTaskQueue.shift();
+                        setTimeout(nxt, 50);
+                    }
+                });
+        };
+        if (coverActiveCount < 2) exec();
+        else coverTaskQueue.push(exec);
+    });
+}
+
+async function fetchImageBlobOnce(url) {
+    if (coverBlobCache.has(url)) {
+        const cached = coverBlobCache.get(url);
+        return cached === "FAIL" ? null : cached;
+    }
+    if (coverBlobInFlight.has(url)) return coverBlobInFlight.get(url);
+
+    const p = runWithCoverThrottle(async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                const res = await fetch(url, { credentials: "same-origin" });
+                if (res.status === 204 || res.status === 404) return null;
+                if (res.ok) {
+                    const ctype = (res.headers.get("content-type") || "").toLowerCase();
+                    if (!ctype.startsWith("image/") && ctype.includes("text/html")) {
+                        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+                        continue;
+                    }
+                    const blob = await res.blob();
+                    if (blob && blob.size > 0 && (blob.type.startsWith("image/") || url.includes("/thumbnail/") || url.includes("/preview/"))) {
+                        const objUrl = URL.createObjectURL(blob);
+                        coverBlobCache.set(url, objUrl);
+                        return objUrl;
+                    }
+                    return null;
+                }
+                if (res.status === 403 || res.status === 429 || res.status >= 500) {
+                    await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+                    continue;
+                }
+                return null;
+            } catch {
+                await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            }
+        }
+        return null;
+    }).then((objUrl) => {
+        if (!objUrl) coverBlobCache.set(url, "FAIL");
+        return objUrl;
+    }).finally(() => coverBlobInFlight.delete(url));
+
+    coverBlobInFlight.set(url, p);
+    return p;
+}
+
+async function resolveCardImageSrc(primaryUrl, fallbackUrl = null) {
+    const first = await fetchImageBlobOnce(primaryUrl);
+    if (first) return first;
+    if (fallbackUrl) {
+        return await fetchImageBlobOnce(fallbackUrl);
+    }
+    return null;
+}
 
 // ═══════════════════════════════════════════════════════════════
 //  DOM References
@@ -682,6 +760,18 @@ function renderFolderStrip() {
         });
 
         els.folderStrip.appendChild(cell);
+        cell.querySelectorAll("[data-peek-thumb-url]").forEach((thumbBox) => {
+            const pUrl = thumbBox.dataset.peekThumbUrl;
+            const fUrl = thumbBox.dataset.peekFallbackUrl || null;
+            resolveCardImageSrc(pUrl, fUrl).then((objUrl) => {
+                if (!objUrl || !thumbBox.isConnected) return;
+                const im = document.createElement("img");
+                im.src = objUrl;
+                im.alt = thumbBox.dataset.peekName || "";
+                thumbBox.innerHTML = "";
+                thumbBox.appendChild(im);
+            });
+        });
     }
 }
 
@@ -695,8 +785,8 @@ function buildFolderPeekHtml(folder) {
         const ext = getFileExt(pf.name);
         if (isImageExt(ext) || isVideoExt(ext) || isPdfExt(ext) || isOfficeExt(ext)) {
             const url = `/api/folders/${pf.folder_id}/thumbnail/${encodeURIComponent(pf.id)}`;
-            const safeTitle = escapeAttr(pf.name);
-            return `<div class="ed-peek-thumb ${cls}"><img src="${url}" alt="" loading="lazy" onerror="var d=document.createElement('div');d.className='ed-peek-doc-mini';d.innerHTML='<span>'+${JSON.stringify(safeTitle)}+'</span><i></i><i></i>';this.replaceWith(d);"></div>`;
+            const fbUrl = isImageExt(ext) ? `/api/folders/${pf.folder_id}/preview/${encodeURIComponent(pf.id)}` : "";
+            return `<div class="ed-peek-thumb ${cls}" data-peek-thumb-url="${escapeAttr(url)}" data-peek-fallback-url="${escapeAttr(fbUrl)}" data-peek-name="${escapeAttr(pf.name)}"><div class="ed-peek-doc-mini"><span>${escapeHtml(pf.name)}</span><i></i><i></i></div></div>`;
         }
         return `<div class="ed-peek-thumb ${cls}"><div class="ed-peek-doc-mini"><span>${escapeHtml(pf.name)}</span><i></i><i></i></div></div>`;
     }).join("");
@@ -841,19 +931,19 @@ function buildFileCard(file) {
 
     let coverInner = "";
     const thumbUrl = `/api/folders/${file.folder_id}/thumbnail/${encodeURIComponent(file.id)}`;
+    const previewUrl = `/api/folders/${file.folder_id}/preview/${encodeURIComponent(file.id)}`;
 
     if (isImageExt(ext)) {
-        coverInner = `<img class="ed-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" data-img-fallback="1">`;
+        coverInner = `<div class="ed-cover-loading" data-img-slot="1"></div>`;
     } else if (isVideoExt(ext)) {
         const dur = file.duration_str ? escapeHtml(file.duration_str) : "Video";
         coverInner = `
-            <div class="ed-video-fallback"></div>
-            <img class="ed-cover-img" style="position:absolute;inset:0;" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" data-video-thumb="1">
+            <div class="ed-video-fallback" data-video-slot="1"></div>
             <div class="ed-play-overlay"><span class="ed-play-circle"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.4 13 8l-8 4.6V3.4Z"/></svg></span></div>
             <span class="ed-duration-badge" data-duration-for="${escapeAttr(key)}">${dur}</span>
         `;
     } else if (isPdfExt(ext) || (isOfficeExt(ext) && !isSpreadsheetExt(ext))) {
-        coverInner = `<img class="ed-cover-img" src="${thumbUrl}" alt="${escapeAttr(file.name)}" loading="lazy" data-doc-thumb="1">`;
+        coverInner = `<div class="ed-cover-loading" data-doc-slot="1"></div>`;
     } else if (isSpreadsheetExt(ext) || isCsvExt(ext)) {
         coverInner = buildSheetCoverSkeleton(file);
     } else if (isArchiveFilename(file.name)) {
@@ -889,43 +979,75 @@ function buildFileCard(file) {
         </div>
     `;
 
-    // Image card fallback: try preview URL once, then clean icon card (never Safari [?])
-    const rasterImg = card.querySelector("img[data-img-fallback]");
-    if (rasterImg) {
-        const previewFallback = `/api/folders/${file.folder_id}/preview/${encodeURIComponent(file.id)}`;
-        rasterImg.addEventListener("error", () => {
-            if (!rasterImg.dataset.fb) {
-                rasterImg.dataset.fb = "1";
-                rasterImg.src = previewFallback;
-                return;
+    // Deduplicated throttled image loader: thumbnail -> preview fallback -> clean icon card
+    const imgSlot = card.querySelector("[data-img-slot]");
+    if (imgSlot) {
+        resolveCardImageSrc(thumbUrl, previewUrl).then((objUrl) => {
+            if (!card.isConnected) return;
+            const stage = imgSlot.parentElement;
+            imgSlot.remove();
+            if (!stage) return;
+            if (objUrl) {
+                const im = document.createElement("img");
+                im.className = "ed-cover-img";
+                im.src = objUrl;
+                im.alt = file.name;
+                im.onerror = () => {
+                    im.remove();
+                    stage.appendChild(buildFallbackCoverNode(file));
+                };
+                stage.appendChild(im);
+            } else {
+                stage.appendChild(buildFallbackCoverNode(file));
             }
-            const stage = rasterImg.parentElement;
-            rasterImg.remove();
-            if (stage) stage.appendChild(buildFallbackCoverNode(file));
         });
     }
 
-    // Video card fallback: keep dark film frame behind play icon if 1st frame isn't ready yet
-    const videoImg = card.querySelector("img[data-video-thumb]");
-    if (videoImg) {
-        videoImg.addEventListener("error", () => {
-            videoImg.remove();
-        }, { once: true });
+    // Video 1st-frame cover loader
+    const videoSlot = card.querySelector("[data-video-slot]");
+    if (videoSlot) {
+        resolveCardImageSrc(thumbUrl, null).then((objUrl) => {
+            if (!objUrl || !card.isConnected || !videoSlot.isConnected) return;
+            const im = document.createElement("img");
+            im.className = "ed-cover-img";
+            im.style.cssText = "position:absolute;inset:0;";
+            im.src = objUrl;
+            im.alt = file.name;
+            im.onerror = () => im.remove();
+            videoSlot.appendChild(im);
+        });
     }
 
-    // Fallback if PDF/Office thumbnail is missing: render miniature paper peek instead
-    const docImg = card.querySelector("img[data-doc-thumb]");
-    if (docImg) {
-        docImg.addEventListener("error", () => {
-            const stage = docImg.parentElement;
+    // PDF/Office cover image loader -> fallback to miniature document sheet
+    const docSlot = card.querySelector("[data-doc-slot]");
+    if (docSlot) {
+        resolveCardImageSrc(thumbUrl, null).then((objUrl) => {
+            if (!card.isConnected) return;
+            const stage = docSlot.parentElement;
+            docSlot.remove();
             if (!stage) return;
-            docImg.remove();
-            const wrap = document.createElement("div");
-            wrap.style.cssText = "width:100%;height:100%;";
-            wrap.innerHTML = buildDocCoverSkeleton(file);
-            if (wrap.firstElementChild) stage.appendChild(wrap.firstElementChild);
-            hydrateCardPeek(card, file);
-        }, { once: true });
+            if (objUrl) {
+                const im = document.createElement("img");
+                im.className = "ed-cover-img";
+                im.src = objUrl;
+                im.alt = file.name;
+                im.onerror = () => {
+                    im.remove();
+                    const wrap = document.createElement("div");
+                    wrap.style.cssText = "width:100%;height:100%;";
+                    wrap.innerHTML = buildDocCoverSkeleton(file);
+                    if (wrap.firstElementChild) stage.appendChild(wrap.firstElementChild);
+                    hydrateCardPeek(card, file);
+                };
+                stage.appendChild(im);
+            } else {
+                const wrap = document.createElement("div");
+                wrap.style.cssText = "width:100%;height:100%;";
+                wrap.innerHTML = buildDocCoverSkeleton(file);
+                if (wrap.firstElementChild) stage.appendChild(wrap.firstElementChild);
+                hydrateCardPeek(card, file);
+            }
+        });
     }
 
     // Hydrate spreadsheet / document / video duration cover asynchronously via peekCache
