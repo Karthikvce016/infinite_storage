@@ -711,26 +711,30 @@ async def preview_file(
     total_size = record.size
     media_type = _get_media_type(file_id)
 
-    # ── Instant local web-optimized stream check ──
-    from core.stream_buffer import CACHE_DIR, remux_to_web_mp4
+    # ── Verified web-optimized MP4 check (never remux partial sparse files!) ──
+    from core.stream_buffer import CACHE_DIR, _is_file_fully_allocated, remux_to_web_mp4, stream_buffer_manager
     clean_stem = Path(file_id).stem.encode("ascii", "ignore").decode("ascii").replace("/", "_").replace(" ", "_") or "file"
     file_hash_pfx = (record.hash or "")[:16]
     web_mp4 = CACHE_DIR / f"sb_{file_hash_pfx}_{clean_stem}.mp4"
+    web_mp4_ok = web_mp4.with_suffix(".mp4.ok")
 
-    if not web_mp4.exists() or web_mp4.stat().st_size == 0:
-        candidates = [
-            CACHE_DIR / f"sb_{file_hash_pfx}_{clean_stem}.mov",
-            TEMP_DIR / f"upload_{file_id}",
-        ]
-        for p in TEMP_DIR.glob(f"upload_*_{Path(file_id).name}"):
-            candidates.append(p)
+    if web_mp4.exists() and not web_mp4_ok.exists():
+        # Discard any corrupt partial remux created before verification existed
+        web_mp4.unlink(missing_ok=True)
+
+    if not (web_mp4.exists() and web_mp4_ok.exists() and web_mp4.stat().st_size > 0):
+        buf_key = record.hash or f"msgs_{'_'.join(str(m) for m in (record.msg_ids or []))}"
+        existing_buf = stream_buffer_manager.get_existing_buffer(buf_key, file_id)
+        candidates = [TEMP_DIR / f"upload_{file_id}"] + list(TEMP_DIR.glob(f"upload_*_{Path(file_id).name}"))
+        if existing_buf and existing_buf.is_complete():
+            candidates.insert(0, existing_buf.path)
         for src in candidates:
-            if src.exists() and src.stat().st_size == record.size:
-                remux_to_web_mp4(src, web_mp4)
-                if web_mp4.exists() and web_mp4.stat().st_size > 0:
+            if _is_file_fully_allocated(src, record.size):
+                remux_to_web_mp4(src, web_mp4, expected_size=record.size)
+                if web_mp4.exists() and web_mp4_ok.exists() and web_mp4.stat().st_size > 0:
                     break
 
-    if web_mp4.exists() and web_mp4.stat().st_size > 0:
+    if web_mp4.exists() and web_mp4_ok.exists() and web_mp4.stat().st_size > 0:
         return FileResponse(
             web_mp4,
             media_type="video/mp4",
@@ -744,6 +748,7 @@ async def preview_file(
     start = 0
     end = total_size - 1
     is_range = False
+    RANGE_WINDOW_MAX = 8 * 1024 * 1024  # 8 MB cap per open-ended HTTP 206 window
 
     if range_header and total_size > 0:
         range_match = re.match(r"^bytes=(\d*)-(\d*)$", range_header.strip())
@@ -751,11 +756,11 @@ async def preview_file(
             raw_start, raw_end = range_match.groups()
             if raw_start and raw_end:
                 start = int(raw_start)
-                end = int(raw_end)
+                end = min(int(raw_end), total_size - 1)
                 is_range = True
             elif raw_start:
                 start = int(raw_start)
-                end = total_size - 1
+                end = min(total_size - 1, start + RANGE_WINDOW_MAX - 1)
                 is_range = True
             elif raw_end:
                 suffix = int(raw_end)

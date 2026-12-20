@@ -1827,8 +1827,11 @@ function openQuickLook(file) {
         vid.className = "ed-ql-media";
         vid.controls = true;
         vid.autoplay = true;
+        vid.preload = "auto";
+        vid.playsInline = true;
         vid.src = previewUrl;
         vid.onloadeddata = removeLoader;
+        vid.oncanplay = removeLoader;
         vid.onerror = removeLoader;
         stage.appendChild(vid);
     } else if (isAudioExt(ext)) {
