@@ -33,9 +33,10 @@ infinite_storage/
 │   ├── downloader.py        # Rate-limited chunk download
 │   ├── rate_limiter.py      # Token-bucket limiter + FloodWait handling
 │   ├── db_rebuild.py        # Reconstruct index from channel captions
+│   ├── thumbnails.py        # Cached cover thumbnails, text peeks, archive inspection
 │   └── storage/
 │       ├── base.py          # StorageProvider interface
-│       └── telegram_provider.py  # Telegram (Telethon/MTProto) implementation
+│       └── telegram_provider.py  # Telegram (MTProto) implementation
 ├── storage/
 │   └── database.py          # SQLAlchemy models + Database wrapper
 └── frontend/                # Single-page UI (served at /)
@@ -88,10 +89,27 @@ cp .env.example .env
 ### 4. Run
 
 ```bash
+# Option A — run directly with the virtual environment Python (macOS/Linux)
+./venv/bin/python main.py
+
+# Option B — activate the virtual environment first
+source venv/bin/activate        # Windows: venv\Scripts\activate
 python main.py
 ```
 
+To run on a custom port (e.g., `8080`):
+
+```bash
+PORT=8080 ./venv/bin/python main.py
+```
+
 Open <http://localhost:8000>, log in with `APP_PASSWORD`, create a folder, and upload.
+
+#### Keyboard Shortcuts
+
+- `Space` — Open/close **Quick Look** preview on the selected file
+- `ArrowLeft` / `ArrowRight` — Navigate between files in Quick Look / Gallery
+- `Esc` — Close modal / preview viewer
 
 ### 5. Deploy (Railway / Render)
 
@@ -108,13 +126,16 @@ All `/api` endpoints except `/api/auth/*` require the session cookie (login via 
 | Method & path | Purpose |
 |---|---|
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/check` | Session management |
-| `GET /api/folders?parent_id=` · `POST /api/folders` | List / create (hierarchical) folders |
+| `GET /api/folders?parent_id=` · `GET /api/folders/all` · `GET /api/folders/view` · `POST /api/folders` | List / tree / single-call view / create folders |
 | `GET /api/folders/{id}/path` | Breadcrumb path |
 | `PUT /api/folders/{id}` · `DELETE /api/folders/{id}` | Rename / delete folder (recursive) |
-| `GET /api/folders/{id}/files` | List files in folder |
+| `GET /api/folders/{id}/files` · `GET /api/search?q=` | List folder files / search vault |
 | `POST /api/folders/{id}/upload` | Multipart upload (`file`, optional `alias`) |
 | `GET /api/folders/{id}/download/{file_id}` | Download (streams merged chunks) |
 | `GET /api/folders/{id}/preview/{file_id}` | Inline preview (images/video/audio/PDF/text) |
+| `GET / POST /api/folders/{id}/thumbnail/{file_id}` | Cached cover-art thumbnails (image/video/PDF/audio) |
+| `GET /api/folders/{id}/peek/{file_id}` | Lightweight text snippet, audio tags, or archive listing |
+| `GET /api/folders/{id}/archive-entry/{file_id}?entry=` | Preview or extract a single file inside `.zip`/`.tar*`/`.7z` |
 | `DELETE /api/folders/{id}/files/{file_id}` | Delete file (Telegram messages + DB row) |
 | `GET /api/debug/status` · `POST /api/debug/rebuild` | Diagnostics / manual index rebuild |
 
@@ -124,7 +145,8 @@ All `/api` endpoints except `/api/auth/*` require the session cookie (login via 
 |---|---|
 | telethon | Telegram MTProto client (bot login, chunk upload/download) |
 | FastAPI + uvicorn | REST API + ASGI server |
-| SQLAlchemy (+ asyncpg / psycopg2-binary) | Postgres index; SQLite fallback |
+| SQLAlchemy (+ asyncpg / psycopg) | Postgres index; SQLite fallback |
 | PyJWT | Signed session cookies |
 | python-dotenv | Load `.env` |
 | aiofiles, python-multipart | Async I/O and multipart uploads |
+| Pillow, pymupdf, mutagen, py7zr, python-pptx, imageio-ffmpeg | Cover-art thumbnails, PDF/PPTX covers, video 1st-frame extraction, audio tags, and archive inspection |

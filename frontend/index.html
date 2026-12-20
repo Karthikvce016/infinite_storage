@@ -1,480 +1,413 @@
 <!DOCTYPE html>
-<html lang="en" data-ui="liquid" data-mode="light">
+<html lang="en" data-theme="editorial-light" data-ui="editorial">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Telegram Drive</title>
-    <meta name="description" content="Private cloud storage for your Telegram channel. Browse, preview and stream your files.">
-    <meta name="theme-color" id="meta-theme-color" content="#f4f7f5">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Plus+Jakarta+Sans:ital,wght@0,300..700;1,300..700&family=JetBrains+Mono:wght@400..600&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script>
-        /* Apply the saved appearance before first paint so there is no flash. */
         (function () {
-            var KEYS = { 'terminal': 1, 'liquid-light': 1, 'liquid-dark': 1, 'sakura': 1 };
-            var TINTS = { 'terminal': '#070a08', 'liquid-light': '#f4f7f5', 'liquid-dark': '#070204', 'sakura': '#050103' };
-            var UIS = { 'terminal': 'terminal', 'liquid-light': 'liquid', 'liquid-dark': 'liquid', 'sakura': 'sakura' };
-            var saved = 'liquid-light';
-            try { saved = localStorage.getItem('td.appearance') || saved; } catch (e) { }
-            if (!KEYS[saved]) saved = 'liquid-light';
-            var root = document.documentElement;
-            root.dataset.ui = UIS[saved];
-            root.dataset.mode = saved === 'liquid-light' ? 'light' : 'dark';
-            var meta = document.getElementById('meta-theme-color');
-            if (meta) meta.setAttribute('content', TINTS[saved]);
+            try {
+                var t = localStorage.getItem("tg_theme_v2") || "editorial-light";
+                if (t === "liquid-light" || t === "liquid-dark" || t === "terminal" || t === "sakura") {
+                    location.replace("/legacy/" + location.search + location.hash);
+                }
+            } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=92">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css?v=101">
 </head>
 <body>
 
-<!-- ═══════════ WIND RIBBONS (dark mode background) ═══════════ -->
-<svg id="wind-ribbons" viewBox="0 0 1440 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <!-- Ribbon 1: sweeps from top-right, curls down-left -->
-    <g fill="none" stroke-linecap="round">
-        <path class="ribbon-halo" d="M1080 40 C 760 130, 1020 300, 640 330 C 380 350, 220 260, 60 380"
-              stroke="rgba(255, 36, 66, 0.14)" stroke-width="11"/>
-        <path d="M1080 40 C 760 130, 1020 300, 640 330 C 380 350, 220 260, 60 380"
-              stroke="rgba(255, 44, 74, 0.10)" stroke-width="2.6"/>
-        <path class="flow" pathLength="100"
-              d="M1080 40 C 760 130, 1020 300, 640 330 C 380 350, 220 260, 60 380"
-              stroke="rgba(255, 90, 110, 0.85)" stroke-width="2.2"/>
-    </g>
-    <!-- Ribbon 2: lower counter-curl -->
-    <g fill="none" stroke-linecap="round">
-        <path class="ribbon-halo" d="M1180 560 C 880 470, 760 640, 430 560 C 200 500, 90 560, -40 640"
-              stroke="rgba(255, 36, 66, 0.12)" stroke-width="10"/>
-        <path d="M1180 560 C 880 470, 760 640, 430 560 C 200 500, 90 560, -40 640"
-              stroke="rgba(255, 48, 76, 0.09)" stroke-width="2.4"/>
-        <path class="flow slow" pathLength="100"
-              d="M1180 560 C 880 470, 760 640, 430 560 C 200 500, 90 560, -40 640"
-              stroke="rgba(255, 96, 116, 0.8)" stroke-width="2"/>
-    </g>
-    <!-- Ribbon 3: soft mid-field drift -->
-    <g fill="none" stroke-linecap="round">
-        <path class="ribbon-halo" d="M980 700 C 700 760, 470 600, 200 680 C 100 710, 40 700, -60 740"
-              stroke="rgba(255, 36, 66, 0.10)" stroke-width="9"/>
-        <path class="flow" pathLength="100"
-              d="M980 700 C 700 760, 470 600, 200 680 C 100 710, 40 700, -60 740"
-              stroke="rgba(255, 70, 92, 0.65)" stroke-width="1.8"/>
-    </g>
-    <!-- Ribbon 4: high faint arc over the top -->
-    <g fill="none" stroke-linecap="round">
-        <path class="flow slow" pathLength="100"
-              d="M1420 140 C 1180 40, 1020 190, 800 150 C 640 122, 520 40, 360 70"
-              stroke="rgba(255, 120, 134, 0.5)" stroke-width="1.6"/>
-    </g>
-</svg>
-
-<!-- ═══════════ BLOOD MOON (sakura theme background) ═══════════ -->
-<div id="sakura-moon" aria-hidden="true">
-    <span class="moon-corona"></span>
-    <span class="moon-ring"><i></i></span>
-    <span class="moon-disc"></span>
-</div>
-
-<!-- ═══════════ LOGIN ═══════════ -->
-<div id="login-screen" class="screen screen-login active">
-
-    <header class="login-header-bar">
-        <div class="login-header-left">
-            <div class="login-brand-monogram">
-                <span class="monogram-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20.5 7.5 12 3 3.5 7.5v9L12 21l8.5-4.5v-9Z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>
+    <!-- Login Screen -->
+    <div id="login-screen" class="ed-login-screen">
+        <div class="ed-login-card">
+            <div class="ed-login-brand">
+                <span class="ed-brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8.2 19h11.3a4.5 4.5 0 0 0 .9-8.9A6.2 6.2 0 0 0 8.5 8.8 4.8 4.8 0 0 0 8.2 19Z"/>
+                        <path d="M10.5 13.4c1.3-1.4 3.2-1.4 4.5 0s3.2 1.4 4.5 0" stroke-width="1.6"/>
                     </svg>
                 </span>
-                <span class="monogram-text">Telegram Drive</span>
-                <span class="monogram-tag">/ VAULT AUTH</span>
+                <span class="ed-brand-name">Telegram Drive</span>
             </div>
-            <span class="login-header-dot" aria-hidden="true">•</span>
-            <div class="daemon-status-pill">
-                <span class="daemon-pulse-dot" aria-hidden="true">
-                    <span class="pulse-ring"></span>
-                    <span class="pulse-core"></span>
-                </span>
-                <span>Gateway daemon <span class="daemon-sub">v4.1 • Operational</span></span>
+
+            <div class="ed-login-heading">
+                <h1>Sign in to your library</h1>
+                <p>Zero-limit cloud storage backed by your private Telegram channels.</p>
+            </div>
+
+            <div class="ed-login-field">
+                <label for="login-passphrase">Vault passphrase</label>
+                <div class="ed-pass-wrap">
+                    <input id="login-passphrase" type="password" placeholder="Enter passphrase" autocomplete="current-password">
+                    <button id="toggle-pass-btn" type="button" class="ed-pass-toggle" aria-label="Show passphrase">Show</button>
+                </div>
+            </div>
+
+            <div id="login-error" class="ed-login-error hidden"></div>
+
+            <button id="login-btn" type="button" class="ed-primary-btn ed-login-submit">
+                <span>Unlock Library</span>
+            </button>
+
+            <div class="ed-login-themes">
+                <span>Editorial (Default) · Classic Personal UI</span>
+                <div class="ed-theme-pills" id="login-theme-pills">
+                    <button type="button" data-theme-choice="editorial-light" class="active">Paper</button>
+                    <button type="button" data-theme-choice="editorial-dark">Ink</button>
+                    <button type="button" data-theme-choice="liquid-light">Sakura Breeze</button>
+                    <button type="button" data-theme-choice="liquid-dark">Deep Slate</button>
+                    <button type="button" data-theme-choice="terminal">Terminal</button>
+                    <button type="button" data-theme-choice="sakura">Blood Eclipse</button>
+                </div>
             </div>
         </div>
-
-        <div class="appearance-switcher" role="group" aria-label="Interface style">
-            <button class="appearance-btn" data-appearance="terminal" onclick="setAppearance('terminal')" title="Terminal - phosphor on black" aria-label="Terminal style">
-                <span class="glyph" aria-hidden="true">&gt;_</span>
-            </button>
-            <button class="appearance-btn" data-appearance="liquid-light" onclick="setAppearance('liquid-light')" title="Sakura Breeze - Light" aria-label="Sakura Breeze light">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>
-                </svg>
-            </button>
-            <button class="appearance-btn" data-appearance="liquid-dark" onclick="setAppearance('liquid-dark')" title="Deep Slate - Dark" aria-label="Deep Slate dark">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                    <path d="M20.3 14.2A8.4 8.4 0 0 1 9.8 3.7a8.6 8.6 0 1 0 10.5 10.5Z"/>
-                </svg>
-            </button>
-            <button class="appearance-btn" data-appearance="sakura" onclick="setAppearance('sakura')" title="Blood Eclipse — crimson sakura" aria-label="Blood Eclipse sakura style">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="1.55"/>
-                    <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8"/>
-                    <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(72 12 12)"/>
-                    <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(144 12 12)"/>
-                    <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(216 12 12)"/>
-                    <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(288 12 12)"/>
-                </svg>
-            </button>
-        </div>
-    </header>
-
-    <div class="login-wrap">
-        <form id="login-form" class="login-card" onsubmit="event.preventDefault(); login();">
-            <div class="card-corner-watermark" aria-hidden="true">SEC-ID // 0x48FA</div>
-            <div class="term-bar" aria-hidden="true">
-                <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
-                <span class="term-path">visitor@telegram-drive: ~</span>
-            </div>
-
-            <div class="login-card-cluster">
-                <div class="login-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20.5 7.5 12 3 3.5 7.5v9L12 21l8.5-4.5v-9Z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>
-                    </svg>
-                </div>
-
-                <div class="archival-meta-badge">
-                    <span class="meta-badge-dot" aria-hidden="true"></span>
-                    <span>END-TO-END SHARDED VAULT • CHANNEL BACKED</span>
-                </div>
-
-                <h1 class="login-title">Telegram Drive<span class="brand-caret" aria-hidden="true">_</span></h1>
-                <p class="login-subtitle"><span class="prompt" aria-hidden="true">$&nbsp;</span>Private cloud storage, powered by your Telegram channel</p>
-            </div>
-
-            <div class="vault-node-pill">
-                <div class="node-pill-info">
-                    <svg class="node-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                        <rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>
-                    </svg>
-                    <div class="node-pill-text">
-                        <span class="node-pill-label">TARGET STORAGE NODE</span>
-                        <span class="node-pill-channel">@telegram_channel_vault</span>
-                    </div>
-                </div>
-                <span class="node-pill-badge">CONNECTED</span>
-            </div>
-
-            <div class="field-cluster">
-                <div class="field-header">
-                    <span class="field-title">Master vault keypass</span>
-                    <span class="field-crypto-spec">256-BIT PBKDF2</span>
-                </div>
-                <label class="field">
-                    <input type="password" id="password-input" placeholder=" " autocomplete="current-password" required>
-                    <span class="field-label">Master password</span>
-                </label>
-            </div>
-
-            <button id="login-btn" class="btn btn-primary btn-block" type="submit">
-                <span class="btn-text">Unlock vault archive</span>
-                <span class="btn-loader hidden" aria-hidden="true"></span>
-                <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 12h13"/><path d="m12 5 7 7-7 7"/>
-                </svg>
-            </button>
-
-            <div id="login-error" class="form-error hidden" role="alert"></div>
-            <div class="login-security-footer">
-                <span>PROTECTED BY <code>APP_PASSWORD</code></span>
-                <span class="footer-sep">•</span>
-                <span>TELEGRAM MTPROTO</span>
-            </div>
-        </form>
     </div>
-</div>
 
-<!-- ═══════════ APP ═══════════ -->
-<div id="drive-screen" class="screen screen-app">
+    <!-- Main Product Shell -->
+    <div id="drive-screen" class="ed-app hidden">
 
-    <header class="topbar">
-        <div class="topbar-left">
-            <button class="icon-btn opt-mobile" id="sidebar-toggle" onclick="toggleSidebar()" title="Toggle sidebar" aria-label="Toggle sidebar">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
-            </button>
-
-            <button class="brand" onclick="navigateToFolder(null, 'Root')" title="Go to root">
-                <span class="brand-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20.5 7.5 12 3 3.5 7.5v9L12 21l8.5-4.5v-9Z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>
-                    </svg>
-                </span>
-                <span class="brand-text">Telegram Drive</span>
-                <span class="brand-caret" aria-hidden="true">_</span>
-            </button>
-
-            <nav class="crumbs" id="breadcrumb-bar" aria-label="Breadcrumb"></nav>
-        </div>
-
-        <div class="topbar-center">
-            <div class="search">
-                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>
-                </svg>
-                <input type="text" id="search-input" placeholder="Search files in this folder…" oninput="handleSearch(this.value)" aria-label="Search files">
-                <button class="search-clear hidden" id="search-clear-btn" onclick="clearSearch()" title="Clear search" aria-label="Clear search">✕</button>
-            </div>
-        </div>
-
-        <div class="topbar-right">
-            <div class="segment" role="group" aria-label="View mode">
-                <button class="segment-btn active" id="view-grid-btn" onclick="setViewMode('grid')" title="Grid view" aria-label="Grid view">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/></svg>
-                </button>
-                <button class="segment-btn" id="view-list-btn" onclick="setViewMode('list')" title="List view" aria-label="List view">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h12M9 12h12M9 18h12M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>
-                </button>
-            </div>
-
-            <button class="icon-btn" id="inspector-toggle-btn" onclick="toggleInspector()" title="Toggle details panel" aria-label="Toggle details panel">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.4"/><path d="M15 4v16"/></svg>
-            </button>
-
-            <div class="appearance-switcher" role="group" aria-label="Interface style">
-                <button class="appearance-btn" data-appearance="terminal" onclick="setAppearance('terminal')" title="Terminal - phosphor on black" aria-label="Terminal style">
-                    <span class="glyph" aria-hidden="true">&gt;_</span>
-                </button>
-                <button class="appearance-btn" data-appearance="liquid-light" onclick="setAppearance('liquid-light')" title="Sakura Breeze - light" aria-label="Sakura Breeze light">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>
-                    </svg>
-                </button>
-                <button class="appearance-btn" data-appearance="liquid-dark" onclick="setAppearance('liquid-dark')" title="Deep Slate - dark" aria-label="Deep Slate dark">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                        <path d="M20.3 14.2A8.4 8.4 0 0 1 9.8 3.7a8.6 8.6 0 1 0 10.5 10.5Z"/>
-                    </svg>
-                </button>
-                <button class="appearance-btn" data-appearance="sakura" onclick="setAppearance('sakura')" title="Blood Eclipse — crimson sakura" aria-label="Blood Eclipse sakura style">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="1.55"/>
-                        <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8"/>
-                        <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(72 12 12)"/>
-                        <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(144 12 12)"/>
-                        <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(216 12 12)"/>
-                        <path d="M12 10.8 C10.9 9.8 10.3 8 10.7 6.4 C11 5.6 13 5.6 13.3 6.4 C13.7 8 13.1 9.8 12 10.8" transform="rotate(288 12 12)"/>
-                    </svg>
-                </button>
-            </div>
-
-            <span class="user-chip"><span class="user-dot" aria-hidden="true"></span><span id="user-info">Admin</span></span>
-
-            <button class="icon-btn" onclick="logout()" title="Sign out" aria-label="Sign out">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
-            </button>
-        </div>
-    </header>
-
-    <div class="workspace">
-
-        <!-- ── Sidebar ── -->
-        <aside class="sidebar-pane" id="sidebar">
-            <div class="side-block">
-                <div class="side-label">Quick access</div>
-                <button class="nav-item" id="quick-root-item" onclick="navigateToFolder(null, 'Root')">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 20Z"/><path d="M9.4 21.6v-8h5.2v8"/></svg>
-                    <span class="nav-item-text">Root vault</span>
-                    <span class="nav-badge" id="root-count-badge">0</span>
-                </button>
-            </div>
-
-            <div class="side-block side-block-grow">
-                <div class="side-head">
-                    <span class="side-label">Folders</span>
-                    <button class="mini-btn" onclick="showCreateFolderModal()" title="New folder" aria-label="New folder">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <!-- Sticky Top Navigation Bar -->
+        <header class="ed-topbar">
+            <div class="ed-topbar-inner">
+                <div class="ed-topbar-left">
+                    <button id="brand-home-btn" type="button" class="ed-brand" title="Go to Library">
+                        <span class="ed-brand-mark" aria-hidden="true">
+                            <svg viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M8.2 19h11.3a4.5 4.5 0 0 0 .9-8.9A6.2 6.2 0 0 0 8.5 8.8 4.8 4.8 0 0 0 8.2 19Z"/>
+                                <path d="M10.5 13.4c1.3-1.4 3.2-1.4 4.5 0s3.2 1.4 4.5 0" stroke-width="1.6"/>
+                            </svg>
+                        </span>
+                        <span class="ed-brand-name">Telegram Drive</span>
                     </button>
-                </div>
-                <ul id="folder-list" class="folder-list"></ul>
-            </div>
 
-            <div class="side-card">
-                <div class="side-card-row">
-                    <span>Capacity</span>
-                    <strong>∞ Infinite</strong>
-                </div>
-                <div class="meter"><div class="meter-fill" id="storage-fill"></div></div>
-                <button class="btn btn-quiet btn-block" id="rebuild-index-btn" onclick="rebuildIndex()">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v6h-6"/><path d="M20.5 14a8.5 8.5 0 1 1-2-8.9L21 10"/></svg>
-                    <span>Sync index</span>
-                </button>
-            </div>
-        </aside>
-
-        <!-- ── Browser ── -->
-        <main class="browser-pane" id="browser-main-pane">
-
-            <div class="browser-toolbar">
-                <div class="folder-heading">
-                    <h2 id="current-folder-title" class="current-heading">Root</h2>
-                    <span class="item-count" id="items-count-label">0 items</span>
+                    <nav class="ed-nav-tabs" aria-label="Primary sections">
+                        <button type="button" class="ed-nav-tab active" data-nav="library">Library</button>
+                        <button type="button" class="ed-nav-tab" data-nav="recent">Recent</button>
+                        <button type="button" class="ed-nav-tab" data-nav="transfers">
+                            <span>Transfers</span>
+                            <span id="transfers-badge" class="ed-nav-badge hidden">0</span>
+                        </button>
+                    </nav>
                 </div>
 
-                <div class="browser-toolbar-right">
-                    <div class="chips category-filter-chips">
-                        <button class="chip active" onclick="setCategoryFilter('all')">All</button>
-                        <button class="chip" onclick="setCategoryFilter('images')">Images</button>
-                        <button class="chip" onclick="setCategoryFilter('video')">Videos</button>
-                        <button class="chip" onclick="setCategoryFilter('docs')">Documents</button>
-                        <button class="chip" onclick="setCategoryFilter('audio')">Audio</button>
-                        <button class="chip" onclick="setCategoryFilter('archives')">Archives</button>
+                <div class="ed-topbar-right">
+                    <div class="ed-search-box" id="topbar-search-box">
+                        <svg class="ed-search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                            <circle cx="8.8" cy="8.8" r="5.6"/>
+                            <path d="m13.1 13.1 3.7 3.7" stroke-linecap="round"/>
+                        </svg>
+                        <input id="global-search" type="search" placeholder="Search anything" autocomplete="off" aria-label="Search files and folders">
+                        <button id="cmdk-trigger-btn" type="button" class="ed-kbd-pill" title="Open Command Palette (⌘K)">⌘ K</button>
                     </div>
 
-                    <div class="gallery-trigger-wrap" id="gallery-trigger-wrap">
-                        <button class="gallery-btn" id="gallery-btn" onclick="startGalleryPreview(10, 0)" title="Open the gallery preview">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.4"/><circle cx="8.6" cy="9.4" r="1.5"/><path d="m21 15.5-4.6-4.6L5 21"/></svg>
-                            <span id="gallery-btn-label">Preview top 10</span>
+                    <div class="ed-popover-anchor">
+                        <button id="menu-popover-btn" type="button" class="ed-style-btn" title="Switch style, view Starred / Trash, or Sign out" aria-haspopup="true" aria-expanded="false">
+                            <svg id="appearance-icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M16.2 12.1A6.5 6.5 0 0 1 7.9 3.8a6.7 6.7 0 1 0 8.3 8.3Z"/>
+                            </svg>
+                            <span id="style-btn-label">Paper</span>
+                            <svg class="ed-style-caret" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="m3.5 5.4 3.5 3.4 3.5-3.4"/>
+                            </svg>
                         </button>
-                        <button class="gallery-dropdown-toggle" id="gallery-dropdown-toggle" onclick="toggleGalleryMenu(event)" title="Choose how many files to preview" aria-label="Preview options">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+
+                        <div id="menu-popover" class="ed-menu-popover hidden" role="menu">
+                            <div class="ed-popover-section">
+                                <div class="ed-popover-label">Collections</div>
+                                <button type="button" class="ed-popover-item" data-nav-shortcut="library">
+                                    <span>All Library</span>
+                                    <span class="ed-popover-meta" id="meta-library-count">0</span>
+                                </button>
+                                <button type="button" class="ed-popover-item" data-nav-shortcut="starred">
+                                    <span>Starred</span>
+                                    <span class="ed-popover-meta" id="meta-starred-count">0</span>
+                                </button>
+                                <button type="button" class="ed-popover-item" data-nav-shortcut="trash">
+                                    <span>Trash</span>
+                                    <span class="ed-popover-meta" id="meta-trash-count">0</span>
+                                </button>
+                            </div>
+
+                            <div class="ed-popover-divider"></div>
+
+                            <div class="ed-popover-section">
+                                <div class="ed-popover-label">Editorial Theme</div>
+                                <div class="ed-theme-grid" id="theme-grid">
+                                    <button type="button" class="ed-theme-tile" data-theme-choice="editorial-light">
+                                        <span class="ed-swatch ed-swatch-paper"></span>
+                                        <span>Paper (Default)</span>
+                                    </button>
+                                    <button type="button" class="ed-theme-tile" data-theme-choice="editorial-dark">
+                                        <span class="ed-swatch ed-swatch-ink"></span>
+                                        <span>Ink Dark</span>
+                                    </button>
+                                </div>
+                                <div class="ed-popover-label" style="margin-top:6px;">Classic Legacy Workspace</div>
+                                <div class="ed-theme-grid">
+                                    <button type="button" class="ed-theme-tile" data-theme-choice="liquid-light">
+                                        <span class="ed-swatch ed-swatch-liquid-light"></span>
+                                        <span>Sakura Breeze</span>
+                                    </button>
+                                    <button type="button" class="ed-theme-tile" data-theme-choice="liquid-dark">
+                                        <span class="ed-swatch ed-swatch-liquid-dark"></span>
+                                        <span>Deep Slate</span>
+                                    </button>
+                                    <button type="button" class="ed-theme-tile" data-theme-choice="terminal">
+                                        <span class="ed-swatch ed-swatch-terminal"></span>
+                                        <span>Terminal</span>
+                                    </button>
+                                    <button type="button" class="ed-theme-tile" data-theme-choice="sakura">
+                                        <span class="ed-swatch ed-swatch-sakura"></span>
+                                        <span>Blood Eclipse</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="ed-popover-divider"></div>
+
+                            <div class="ed-popover-section">
+                                <button type="button" id="sync-index-btn" class="ed-popover-item">
+                                    <span>Rebuild &amp; Sync Index</span>
+                                </button>
+                                <button type="button" id="logout-btn" class="ed-popover-item danger">
+                                    <span>Sign out</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button id="upload-btn" type="button" class="ed-upload-btn">
+                        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 11.8V3.2"/>
+                            <path d="m5.5 6.4 3.5-3.4 3.5 3.4"/>
+                            <path d="M3.2 12.2v1.6a1.4 1.4 0 0 0 1.4 1.4h8.8a1.4 1.4 0 0 0 1.4-1.4v-1.6"/>
+                        </svg>
+                        <span>Upload</span>
+                    </button>
+                    <input id="file-input" type="file" multiple hidden>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Scrollable Content -->
+        <main id="main-canvas" class="ed-main">
+            <!-- Breadcrumb + Hero Header -->
+            <section class="ed-hero">
+                <div class="ed-breadcrumb-row">
+                    <div id="breadcrumb-bar" class="ed-breadcrumbs"></div>
+                    <div id="hero-inline-actions" class="ed-hero-inline-actions">
+                        <button id="new-folder-btn" type="button" class="ed-subtle-btn">
+                            <span>+ New folder</span>
                         </button>
-                        <div class="menu gallery-menu hidden" id="gallery-menu">
-                            <div class="menu-title">Gallery preview</div>
-                            <button class="menu-item" onclick="startGalleryPreview(5, 0)">Top 5 files</button>
-                            <button class="menu-item active" onclick="startGalleryPreview(10, 0)">Top 10 files</button>
-                            <button class="menu-item" onclick="startGalleryPreview(25, 0)">Top 25 files</button>
-                            <button class="menu-item" onclick="startGalleryPreview('all', 0)">Everything in folder</button>
-                            <div class="menu-rule"></div>
-                            <div class="menu-form">
-                                <span>Custom</span>
-                                <input type="number" id="custom-preview-count" min="1" max="500" value="10" placeholder="10" onclick="event.stopPropagation()" onkeydown="if (event.key === 'Enter') applyCustomGalleryPreview()">
-                                <button class="btn btn-mini" onclick="applyCustomGalleryPreview(event)">Start</button>
+                        <button id="empty-trash-btn" type="button" class="ed-subtle-btn danger hidden">
+                            <span>Empty Trash</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="ed-hero-title-row">
+                    <div class="ed-hero-copy">
+                        <h1 id="hero-title" class="ed-hero-title">Everything</h1>
+                        <p id="hero-subtitle" class="ed-hero-subtitle">0 files · 0 folders</p>
+                    </div>
+
+                    <div id="view-controls" class="ed-view-controls">
+                        <div class="ed-view-toggle" role="group" aria-label="View layout">
+                            <button id="view-grid-btn" type="button" class="ed-view-btn active" title="Grid view" aria-label="Grid view">
+                                <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.55">
+                                    <rect x="2.6" y="2.6" width="5" height="5" rx="1.1"/>
+                                    <rect x="10.4" y="2.6" width="5" height="5" rx="1.1"/>
+                                    <rect x="2.6" y="10.4" width="5" height="5" rx="1.1"/>
+                                    <rect x="10.4" y="10.4" width="5" height="5" rx="1.1"/>
+                                </svg>
+                            </button>
+                            <button id="view-list-btn" type="button" class="ed-view-btn" title="List view" aria-label="List view">
+                                <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                                    <path d="M3 5h12M3 9h12M3 13h12"/>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <div class="ed-sort-wrap">
+                            <button id="sort-btn" type="button" class="ed-sort-btn" aria-haspopup="true" aria-expanded="false">
+                                <span id="sort-btn-label">Sort: Recent</span>
+                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="m4.5 6.2 3.5 3.6 3.5-3.6"/>
+                                </svg>
+                            </button>
+                            <div id="sort-menu" class="ed-sort-menu hidden" role="menu">
+                                <button type="button" class="ed-sort-option active" data-sort="recent">Recent</button>
+                                <button type="button" class="ed-sort-option" data-sort="name">Name</button>
+                                <button type="button" class="ed-sort-option" data-sort="size">Size</button>
+                                <button type="button" class="ed-sort-option" data-sort="type">Type</button>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <div id="upload-progress-container" class="upload-progress hidden">
-                <div class="upload-progress-row">
-                    <span id="upload-filename">Uploading…</span>
-                    <div class="upload-progress-actions">
-                        <span id="upload-percent">0%</span>
-                        <button type="button" id="upload-cancel-btn" class="upload-cancel-btn hidden" onclick="cancelUpload()" title="Cancel upload">✕ Cancel</button>
-                    </div>
-                </div>
-                <div class="progress-track"><div class="progress-fill" id="upload-progress-fill"></div></div>
-            </div>
-
-            <div class="dropzone" id="drop-zone" onclick="triggerUpload()" role="button" tabindex="0">
-                <input type="file" id="file-input" style="display:none" multiple>
-                <div class="dropzone-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
-                </div>
-                <div class="dropzone-text">
-                    <span class="dropzone-title">Drop files to upload to this folder</span>
-                    <span class="dropzone-sub">or click to browse • lossless • chunked up to 2 GB</span>
-                </div>
-            </div>
-
-            <section class="subfolders hidden" id="subfolders-container">
-                <div class="section-label">Sub-folders</div>
-                <div class="folders-grid" id="subfolders-grid"></div>
             </section>
 
-            <div class="files-viewport" id="files-viewport">
+            <!-- Divided Horizontal Folder Strip -->
+            <section id="folder-strip-section" class="ed-folder-strip-wrap hidden" aria-label="Folders">
+                <div id="folder-strip" class="ed-folder-strip"></div>
+            </section>
 
-                <div class="files-card-grid" id="files-card-grid"></div>
-
-                <div class="files-table-wrap hidden" id="files-table-wrap">
-                    <table class="file-table" id="files-table">
-                        <thead>
-                            <tr>
-                                <th class="col-name" onclick="sortFiles('name')">Name <span class="sort-mark">↕</span></th>
-                                <th class="col-type" onclick="sortFiles('type')">Type <span class="sort-mark">↕</span></th>
-                                <th class="col-size" onclick="sortFiles('size')">Size <span class="sort-mark">↕</span></th>
-                                <th class="col-actions">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="files-tbody"></tbody>
-                    </table>
-                </div>
-
-                <div id="empty-state" class="empty-state hidden">
-                    <div class="empty-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 3h9A1.5 1.5 0 0 1 21 10.5v7A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"/></svg>
-                    </div>
-                    <h3 class="empty-title">This folder is empty</h3>
-                    <p class="empty-hint">Drop files anywhere in this panel, or pick them from your device.</p>
-                    <button class="btn btn-primary" onclick="triggerUpload()">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                        <span>Upload files</span>
-                    </button>
-                </div>
-            </div>
+            <!-- Main Time-Grouped / View Sections Host -->
+            <section id="sections-host" class="ed-sections-host"></section>
         </main>
 
-        <!-- ── Inspector ── -->
-        <aside class="inspector-pane" id="inspector-pane">
-            <div class="inspector-head">
-                <span class="side-label">Details</span>
-                <button class="icon-btn icon-btn-sm" onclick="closeInspector()" title="Close details" aria-label="Close details">✕</button>
+        <!-- Floating Bottom Selection Action Bar -->
+        <div id="selection-dock" class="ed-selection-dock hidden" role="toolbar" aria-label="File actions">
+            <span id="selection-count-pill" class="ed-dock-count hidden">1 selected</span>
+            <button type="button" id="dock-preview-btn" class="ed-dock-btn">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2.2 10s3.1-5.2 7.8-5.2 7.8 5.2 7.8 5.2-3.1 5.2-7.8 5.2S2.2 10 2.2 10Z"/>
+                    <circle cx="10" cy="10" r="2.2"/>
+                </svg>
+                <span>Preview</span>
+            </button>
+            <span class="ed-dock-sep" aria-hidden="true"></span>
+            <button type="button" id="dock-download-btn" class="ed-dock-btn">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 3.5v9.2"/>
+                    <path d="m6.4 9.5 3.6 3.5 3.6-3.5"/>
+                    <path d="M4 14.2v1.4a1.2 1.2 0 0 0 1.2 1.2h9.6a1.2 1.2 0 0 0 1.2-1.2v-1.4"/>
+                </svg>
+                <span>Download</span>
+            </button>
+            <span class="ed-dock-sep" aria-hidden="true"></span>
+            <button type="button" id="dock-move-btn" class="ed-dock-btn">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.2 6.2a1.4 1.4 0 0 1 1.4-1.4h3.2l1.6 1.8h6a1.4 1.4 0 0 1 1.4 1.4v6.2a1.4 1.4 0 0 1-1.4 1.4H4.6a1.4 1.4 0 0 1-1.4-1.4V6.2Z"/>
+                    <path d="M10 9.6h3.2m0 0-1.3-1.3m1.3 1.3-1.3 1.3"/>
+                </svg>
+                <span>Move</span>
+            </button>
+            <span class="ed-dock-sep" aria-hidden="true"></span>
+            <div class="ed-dock-more-anchor">
+                <button type="button" id="dock-more-btn" class="ed-dock-btn ed-dock-btn-icon" aria-label="More actions" aria-haspopup="true" aria-expanded="false">
+                    <svg viewBox="0 0 20 20" fill="currentColor">
+                        <circle cx="5" cy="10" r="1.4"/>
+                        <circle cx="10" cy="10" r="1.4"/>
+                        <circle cx="15" cy="10" r="1.4"/>
+                    </svg>
+                </button>
+                <div id="dock-more-menu" class="ed-dock-popover hidden" role="menu"></div>
             </div>
+        </div>
 
-            <div class="inspector-content" id="inspector-content">
-                <div class="inspector-empty">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.4"/><path d="M9 4v16"/></svg>
-                    <p>Select a file to see its details, preview it or download it.</p>
-                </div>
-            </div>
-        </aside>
+        <!-- Bottom-Right Sync Indicator -->
+        <button id="sync-pill" type="button" class="ed-sync-pill" title="Click to sync &amp; refresh index">
+            <span id="sync-dot" class="ed-sync-dot"></span>
+            <span id="sync-status-text">All changes synced</span>
+        </button>
+
     </div>
 
-    <!-- ── Floating dock ── -->
-    <div class="action-dock">
-        <button class="dock-btn dock-btn-primary" onclick="triggerUpload()" title="Upload files">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
-            <span>Upload</span>
-        </button>
-        <button class="dock-btn" onclick="showCreateFolderModal()" title="New folder">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Folder</span>
-        </button>
-        <button class="dock-btn" onclick="quickLookSelected()" title="Quick Look the selected file (Space)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.2 10-6.2S22 12 22 12s-3.6 6.2-10 6.2S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>
-            <span>Quick Look</span>
-        </button>
-        <button class="dock-btn" onclick="startGalleryPreview(10, 0)" title="Open gallery preview">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.4"/><circle cx="8.6" cy="9.4" r="1.5"/><path d="m21 15.5-4.6-4.6L5 21"/></svg>
-            <span>Gallery</span>
-        </button>
-        <div class="dock-rule"></div>
-        <button class="dock-btn dock-btn-icon" onclick="toggleInspector()" title="Toggle details panel" aria-label="Toggle details panel">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.4"/><path d="M15 4v16"/></svg>
-        </button>
-    </div>
-</div>
-
-<!-- ═══════════ MODAL ═══════════ -->
-<div id="modal-overlay" class="modal-overlay hidden" onclick="closeModal()">
-    <div class="modal-card" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
-        <h3 id="modal-title">New folder</h3>
-        <p id="modal-message" class="modal-message hidden"></p>
-        <label class="field" id="modal-field">
-            <input type="text" id="modal-input" placeholder=" " autocomplete="off">
-            <span class="field-label">Folder name</span>
-        </label>
-        <div id="modal-error" class="form-error hidden" role="alert"></div>
-        <div class="modal-actions">
-            <button class="btn btn-quiet" onclick="closeModal()">Cancel</button>
-            <button class="btn btn-primary" id="modal-confirm-btn" onclick="confirmModal()">Create</button>
+    <!-- External Drag-and-Drop Overlay -->
+    <div id="drop-overlay" class="ed-drop-overlay hidden">
+        <div class="ed-drop-frame">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21V7"/>
+                <path d="m10.5 12.2 5.5-5.4 5.5 5.4"/>
+                <path d="M6 21v3a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/>
+            </svg>
+            <h2>Drop files to upload</h2>
+            <p id="drop-target-label">Into Library / All files</p>
         </div>
     </div>
-</div>
 
-<!-- ═══════════ CONTEXT MENU ═══════════ -->
-<div id="context-menu" class="menu context-menu hidden">
-    <button class="menu-item" onclick="renameFolderAction()">Rename</button>
-    <button class="menu-item danger" onclick="deleteFolderAction()">Delete</button>
-</div>
+    <!-- Command Palette (⌘K) -->
+    <div id="cmdk-overlay" class="ed-cmdk-overlay hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+        <div class="ed-cmdk-box">
+            <div class="ed-cmdk-input-row">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <circle cx="8.8" cy="8.8" r="5.6"/>
+                    <path d="m13.1 13.1 3.7 3.7" stroke-linecap="round"/>
+                </svg>
+                <input id="cmdk-input" type="text" placeholder="Search files, folders, or type a command…" autocomplete="off">
+                <button type="button" id="cmdk-close-btn" class="ed-kbd-pill">Esc</button>
+            </div>
+            <div id="cmdk-results" class="ed-cmdk-results"></div>
+        </div>
+    </div>
 
-<script src="/vendor/backdrop.js?v=92"></script>
-<script src="/app.js?v=92"></script>
+    <!-- Move-To Folder Modal -->
+    <div id="move-modal" class="ed-dialog-overlay hidden" role="dialog" aria-modal="true" aria-label="Move to folder">
+        <div class="ed-dialog-card">
+            <div class="ed-dialog-head">
+                <div>
+                    <h3 id="move-modal-title">Move file</h3>
+                    <p id="move-modal-subtitle">Choose a destination folder</p>
+                </div>
+                <button type="button" id="move-close-btn" class="ed-dialog-close" aria-label="Close">✕</button>
+            </div>
+            <div id="move-folder-list" class="ed-move-list"></div>
+            <div class="ed-dialog-foot">
+                <button type="button" id="move-cancel-btn" class="ed-subtle-btn">Cancel</button>
+                <button type="button" id="move-confirm-btn" class="ed-primary-btn">Move here</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rename / New Folder Input Dialog -->
+    <div id="input-modal-overlay" class="ed-dialog-overlay hidden" role="dialog" aria-modal="true">
+        <div class="ed-dialog-card ed-dialog-card-sm">
+            <div class="ed-dialog-head">
+                <div>
+                    <h3 id="input-modal-title">New folder</h3>
+                    <p id="input-modal-subtitle"></p>
+                </div>
+                <button type="button" id="input-modal-close" class="ed-dialog-close" aria-label="Close">✕</button>
+            </div>
+            <div class="ed-dialog-body">
+                <input id="input-modal-field" type="text" class="ed-dialog-input" autocomplete="off">
+            </div>
+            <div class="ed-dialog-foot">
+                <button type="button" id="input-modal-cancel" class="ed-subtle-btn">Cancel</button>
+                <button type="button" id="input-modal-submit" class="ed-primary-btn">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Look Preview Modal (Space) -->
+    <div id="modal-overlay" class="ed-preview-overlay hidden" role="dialog" aria-modal="true">
+        <div id="modal-box" class="ed-preview-box"></div>
+    </div>
+
+    <!-- Fullscreen Media Gallery Modal -->
+    <div id="gallery-modal" class="gallery-modal hidden" role="dialog" aria-modal="true">
+        <div class="gallery-header">
+            <div class="gallery-title-group">
+                <span id="gallery-filename">image.jpg</span>
+                <span id="gallery-counter">1 / 1</span>
+            </div>
+            <div class="gallery-actions">
+                <button id="gallery-slideshow-btn" type="button" class="gallery-btn" title="Slideshow">Slideshow</button>
+                <button id="gallery-zoom-out-btn" type="button" class="gallery-btn" title="Zoom Out">−</button>
+                <button id="gallery-zoom-reset-btn" type="button" class="gallery-btn" title="Reset Zoom">100%</button>
+                <button id="gallery-zoom-in-btn" type="button" class="gallery-btn" title="Zoom In">+</button>
+                <a id="gallery-download-btn" class="gallery-btn" download>Download</a>
+                <button id="gallery-close-btn" type="button" class="gallery-btn gallery-close" title="Close (Esc)">✕</button>
+            </div>
+        </div>
+        <div id="gallery-viewport" class="gallery-viewport">
+            <button id="gallery-prev-btn" type="button" class="gallery-nav gallery-prev" aria-label="Previous">‹</button>
+            <div id="gallery-stage" class="gallery-stage"></div>
+            <button id="gallery-next-btn" type="button" class="gallery-nav gallery-next" aria-label="Next">›</button>
+        </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div id="context-menu" class="ed-context-menu hidden" role="menu"></div>
+
+    <!-- Toasts -->
+    <div id="toast-container" class="ed-toast-container" aria-live="polite"></div>
+
+    <script src="/previewers.js?v=101"></script>
+    <script src="/app.js?v=101"></script>
 </body>
 </html>

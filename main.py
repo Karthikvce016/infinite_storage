@@ -75,6 +75,13 @@ async def lifespan(app):
 
     log.info("SYSTEM: Startup complete.")
 
+    # Pre-warm DB read cache in background so initial browser clicks are instant
+    try:
+        db.get_all_folders("admin")
+        db.get_all_files("admin")
+    except Exception:
+        pass
+
     yield
 
     # ── Shutdown ─────────────────────────────────────────

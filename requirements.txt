@@ -9,3 +9,10 @@ asyncpg
 psycopg[binary]
 pyjwt
 cryptg
+Pillow
+pymupdf
+mutagen
+py7zr
+python-pptx
+imageio-ffmpeg
+openpyxl

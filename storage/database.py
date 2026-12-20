@@ -12,12 +12,14 @@ Tables:
 import json
 import time
 import logging
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import (
     create_engine,
+    Boolean,
     Column,
     Integer,
     BigInteger,
@@ -27,6 +29,8 @@ from sqlalchemy import (
     UniqueConstraint,
     MetaData,
     Table,
+    inspect,
+    text,
     select,
     delete,
     update,
@@ -55,6 +59,10 @@ class FileModel(Base):
     owner = Column(String, nullable=False, default="default")
     msg_ids = Column(Text, nullable=False)  # JSON array
     timestamp = Column(Float, nullable=False)
+    is_starred = Column(Boolean, nullable=False, default=False)
+    is_trashed = Column(Boolean, nullable=False, default=False)
+    trashed_at = Column(Float, nullable=True)
+    last_opened_at = Column(Float, nullable=True)
     __table_args__ = (
         UniqueConstraint("path", "folder", "owner", name="uq_file_path_folder_owner"),
     )
@@ -68,6 +76,10 @@ class FolderModel(Base):
     owner = Column(String, nullable=False, default="default")
     parent_id = Column(Integer, nullable=True, default=None)
     created_at = Column(Float, nullable=False)
+    is_pinned = Column(Boolean, nullable=False, default=False)
+    color = Column(String, nullable=False, default="stone")
+    is_trashed = Column(Boolean, nullable=False, default=False)
+    trashed_at = Column(Float, nullable=True)
     __table_args__ = (
         UniqueConstraint("name", "parent_id", "owner", name="uq_folder_name_parent_owner"),
     )
@@ -96,6 +108,10 @@ class FileRecord:
     msg_ids: List[int] = field(default_factory=list)
     timestamp: float = 0.0
     id: Optional[int] = None
+    is_starred: bool = False
+    is_trashed: bool = False
+    trashed_at: Optional[float] = None
+    last_opened_at: Optional[float] = None
 
     def msg_ids_json(self) -> str:
         return json.dumps(self.msg_ids)
@@ -112,6 +128,10 @@ class FileRecord:
             owner=m.owner,
             msg_ids=json.loads(m.msg_ids),
             timestamp=m.timestamp,
+            is_starred=bool(getattr(m, "is_starred", False)),
+            is_trashed=bool(getattr(m, "is_trashed", False)),
+            trashed_at=getattr(m, "trashed_at", None),
+            last_opened_at=getattr(m, "last_opened_at", None),
         )
 
 
@@ -124,6 +144,10 @@ class FolderRecord:
     parent_id: Optional[int] = None
     created_at: float = 0.0
     id: Optional[int] = None
+    is_pinned: bool = False
+    color: str = "stone"
+    is_trashed: bool = False
+    trashed_at: Optional[float] = None
 
     @staticmethod
     def from_model(m: FolderModel) -> "FolderRecord":
@@ -134,6 +158,10 @@ class FolderRecord:
             owner=m.owner,
             parent_id=m.parent_id,
             created_at=m.created_at,
+            is_pinned=bool(getattr(m, "is_pinned", False)),
+            color=getattr(m, "color", None) or "stone",
+            is_trashed=bool(getattr(m, "is_trashed", False)),
+            trashed_at=getattr(m, "trashed_at", None),
         )
 
 
@@ -146,6 +174,23 @@ class Database:
     def __init__(self) -> None:
         self._engine = None
         self._SessionLocal = None
+        self._cache_lock = threading.RLock()
+        self._folders_cache: Dict[str, List[FolderRecord]] = {}
+        self._files_cache: Dict[str, List[FileRecord]] = {}
+
+    def _invalidate_folders(self, owner: Optional[str] = None) -> None:
+        with self._cache_lock:
+            if owner is None:
+                self._folders_cache.clear()
+            else:
+                self._folders_cache.pop(owner, None)
+
+    def _invalidate_files(self, owner: Optional[str] = None) -> None:
+        with self._cache_lock:
+            if owner is None:
+                self._files_cache.clear()
+            else:
+                self._files_cache.pop(owner, None)
 
     def connect(self) -> None:
         if DATABASE_URL:
@@ -155,9 +200,15 @@ class Database:
                 url = url.replace("postgres://", "postgresql://", 1)
             log.info("SYSTEM: Connecting to PostgreSQL...")
             try:
-                self._engine = create_engine(url, pool_pre_ping=True)
+                self._engine = create_engine(
+                    url,
+                    pool_pre_ping=True,
+                    pool_size=12,
+                    max_overflow=12,
+                )
                 self._SessionLocal = sessionmaker(bind=self._engine)
                 Base.metadata.create_all(self._engine)
+                self._ensure_schema_columns()
                 log.info("SYSTEM: PostgreSQL connected and tables verified.")
                 return
             except Exception as exc:
@@ -175,7 +226,40 @@ class Database:
         self._engine = create_engine(f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False})
         self._SessionLocal = sessionmaker(bind=self._engine)
         Base.metadata.create_all(self._engine)
+        self._ensure_schema_columns()
         log.info("SYSTEM: SQLite database tables created/verified.")
+
+    def _ensure_schema_columns(self) -> None:
+        """Safely add new product columns to pre-existing SQLite/Postgres tables."""
+        assert self._engine is not None
+        insp = inspect(self._engine)
+        is_pg = self._engine.dialect.name == "postgresql"
+        bool_false = "BOOLEAN NOT NULL DEFAULT FALSE" if is_pg else "BOOLEAN NOT NULL DEFAULT 0"
+
+        migrations = {
+            "files": {
+                "is_starred": bool_false,
+                "is_trashed": bool_false,
+                "trashed_at": "DOUBLE PRECISION" if is_pg else "FLOAT",
+                "last_opened_at": "DOUBLE PRECISION" if is_pg else "FLOAT",
+            },
+            "folders": {
+                "is_pinned": bool_false,
+                "color": "VARCHAR NOT NULL DEFAULT 'stone'",
+                "is_trashed": bool_false,
+                "trashed_at": "DOUBLE PRECISION" if is_pg else "FLOAT",
+            },
+        }
+
+        with self._engine.begin() as conn:
+            for table_name, cols in migrations.items():
+                if not insp.has_table(table_name):
+                    continue
+                existing = {c["name"] for c in insp.get_columns(table_name)}
+                for col_name, col_ddl in cols.items():
+                    if col_name not in existing:
+                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+                        log.info("SYSTEM: Migrated %s.%s", table_name, col_name)
 
     def close(self) -> None:
         if self._engine:
@@ -198,6 +282,8 @@ class Database:
                 existing.chunks = record.chunks
                 existing.msg_ids = record.msg_ids_json()
                 existing.timestamp = time.time()
+                existing.is_trashed = False
+                existing.trashed_at = None
             else:
                 session.add(FileModel(
                     path=record.path,
@@ -208,29 +294,125 @@ class Database:
                     owner=record.owner,
                     msg_ids=record.msg_ids_json(),
                     timestamp=time.time(),
+                    is_starred=record.is_starred,
+                    is_trashed=False,
                 ))
             session.commit()
+        self._invalidate_files(record.owner)
 
-    def get_file(self, path: str, folder: str, owner: str) -> Optional[FileRecord]:
-        with self._session() as session:
-            m = session.query(FileModel).filter_by(
-                path=path, folder=folder, owner=owner
-            ).first()
-            return FileRecord.from_model(m) if m else None
+    def get_file(self, path: str, folder: str, owner: str, include_trashed: bool = False) -> Optional[FileRecord]:
+        for f in self.get_all_files(owner, include_trashed=include_trashed):
+            if f.path == path and f.folder == folder:
+                return f
+        return None
 
-    def get_files_in_folder(self, folder: str, owner: str) -> List[FileRecord]:
-        with self._session() as session:
-            models = session.query(FileModel).filter_by(
-                folder=folder, owner=owner
-            ).order_by(FileModel.path).all()
-            return [FileRecord.from_model(m) for m in models]
+    def get_files_in_folder(self, folder: str, owner: str, include_trashed: bool = False) -> List[FileRecord]:
+        return [f for f in self.get_all_files(owner, include_trashed=include_trashed) if f.folder == folder]
 
-    def get_all_files(self, owner: str) -> List[FileRecord]:
+    def get_all_files(self, owner: str, include_trashed: bool = False) -> List[FileRecord]:
+        with self._cache_lock:
+            cached = self._files_cache.get(owner)
+        if cached is None:
+            with self._session() as session:
+                models = session.query(FileModel).filter_by(
+                    owner=owner
+                ).order_by(FileModel.folder, FileModel.path).all()
+                cached = [FileRecord.from_model(m) for m in models]
+            with self._cache_lock:
+                self._files_cache[owner] = cached
+        if include_trashed:
+            return list(cached)
+        return [f for f in cached if not f.is_trashed]
+
+    def get_trashed_files(self, owner: str) -> List[FileRecord]:
+        return sorted(
+            [f for f in self.get_all_files(owner, include_trashed=True) if f.is_trashed],
+            key=lambda f: f.trashed_at or 0.0,
+            reverse=True,
+        )
+
+    def get_starred_files(self, owner: str) -> List[FileRecord]:
+        return [f for f in self.get_all_files(owner, include_trashed=False) if f.is_starred]
+
+    def get_recent_files(self, owner: str, limit: int = 80) -> List[FileRecord]:
+        files = self.get_all_files(owner, include_trashed=False)
+        files.sort(key=lambda f: max(f.last_opened_at or 0.0, f.timestamp or 0.0), reverse=True)
+        return files[:limit]
+
+    def star_file(self, path: str, folder: str, owner: str, starred: bool) -> bool:
         with self._session() as session:
-            models = session.query(FileModel).filter_by(
-                owner=owner
-            ).order_by(FileModel.folder, FileModel.path).all()
-            return [FileRecord.from_model(m) for m in models]
+            m = session.query(FileModel).filter_by(path=path, folder=folder, owner=owner).first()
+            if not m:
+                return False
+            m.is_starred = bool(starred)
+            session.commit()
+        self._invalidate_files(owner)
+        return True
+
+    def touch_file_opened(self, path: str, folder: str, owner: str) -> None:
+        with self._session() as session:
+            m = session.query(FileModel).filter_by(path=path, folder=folder, owner=owner).first()
+            if m:
+                m.last_opened_at = time.time()
+                session.commit()
+                self._invalidate_files(owner)
+
+    def rename_file(self, path: str, folder: str, owner: str, new_path: str) -> bool:
+        with self._session() as session:
+            conflict = session.query(FileModel).filter_by(path=new_path, folder=folder, owner=owner).first()
+            if conflict:
+                raise ValueError(f"A file named '{new_path}' already exists in '{folder}'")
+            m = session.query(FileModel).filter_by(path=path, folder=folder, owner=owner).first()
+            if not m:
+                return False
+            m.path = new_path
+            session.commit()
+        self._invalidate_files(owner)
+        return True
+
+    def move_file(self, path: str, src_folder: str, dst_folder: str, owner: str) -> bool:
+        if src_folder == dst_folder:
+            return True
+        with self._session() as session:
+            conflict = session.query(FileModel).filter_by(path=path, folder=dst_folder, owner=owner).first()
+            if conflict:
+                raise ValueError(f"A file named '{path}' already exists in '{dst_folder}'")
+            m = session.query(FileModel).filter_by(path=path, folder=src_folder, owner=owner).first()
+            if not m:
+                return False
+            m.folder = dst_folder
+            session.commit()
+        self._invalidate_files(owner)
+        return True
+
+    def trash_file(self, path: str, folder: str, owner: str) -> bool:
+        with self._session() as session:
+            m = session.query(FileModel).filter_by(path=path, folder=folder, owner=owner).first()
+            if not m:
+                return False
+            m.is_trashed = True
+            m.trashed_at = time.time()
+            session.commit()
+        self._invalidate_files(owner)
+        return True
+
+    def restore_file(self, path: str, folder: str, owner: str) -> bool:
+        with self._session() as session:
+            m = session.query(FileModel).filter_by(path=path, folder=folder, owner=owner).first()
+            if not m:
+                return False
+            m.is_trashed = False
+            m.trashed_at = None
+            session.commit()
+            # Ensure target folder is also restored if it was trashed
+            fm = session.query(FolderModel).filter_by(name=folder, owner=owner).first()
+            if fm and fm.is_trashed:
+                fm.is_trashed = False
+                fm.trashed_at = None
+                session.commit()
+        self._invalidate_files(owner)
+        self._invalidate_folders(owner)
+        return True
 
     def delete_file(self, path: str, folder: str, owner: str) -> None:
         with self._session() as session:
@@ -238,6 +420,7 @@ class Database:
                 path=path, folder=folder, owner=owner
             ).delete()
             session.commit()
+        self._invalidate_files(owner)
 
     def delete_files_in_folder(self, folder: str, owner: str) -> None:
         with self._session() as session:
@@ -245,13 +428,10 @@ class Database:
                 folder=folder, owner=owner
             ).delete()
             session.commit()
+        self._invalidate_files(owner)
 
     def get_total_storage(self, owner: str) -> int:
-        with self._session() as session:
-            result = session.query(func.coalesce(func.sum(FileModel.size), 0)).filter_by(
-                owner=owner
-            ).scalar()
-            return int(result)
+        return sum(f.size for f in self.get_all_files(owner))
 
     # --- Folders CRUD --------------------------------------------------------
     def upsert_folder(self, record: FolderRecord) -> None:
@@ -261,6 +441,8 @@ class Database:
             ).first()
             if existing:
                 existing.channel_id = record.channel_id
+                existing.is_trashed = False
+                existing.trashed_at = None
             else:
                 session.add(FolderModel(
                     name=record.name,
@@ -268,44 +450,63 @@ class Database:
                     owner=record.owner,
                     parent_id=record.parent_id,
                     created_at=time.time(),
+                    is_pinned=record.is_pinned,
+                    color=record.color or "stone",
+                    is_trashed=False,
                 ))
             session.commit()
-            # Return the ID of the upserted folder
             if existing:
-                return existing.id
-            created = session.query(FolderModel).filter_by(
-                name=record.name, parent_id=record.parent_id, owner=record.owner
-            ).first()
-            return created.id if created else None
+                folder_id = existing.id
+            else:
+                created = session.query(FolderModel).filter_by(
+                    name=record.name, parent_id=record.parent_id, owner=record.owner
+                ).first()
+                folder_id = created.id if created else None
+        self._invalidate_folders(record.owner)
+        return folder_id
 
-    def get_folder(self, name: str, owner: str, parent_id: Optional[int] = None) -> Optional[FolderRecord]:
-        with self._session() as session:
-            m = session.query(FolderModel).filter_by(
-                name=name, parent_id=parent_id, owner=owner
-            ).first()
-            return FolderRecord.from_model(m) if m else None
+    def get_folder(self, name: str, owner: str, parent_id: Optional[int] = None, include_trashed: bool = False) -> Optional[FolderRecord]:
+        for f in self.get_all_folders(owner, include_trashed=include_trashed):
+            if f.name == name and f.parent_id == parent_id:
+                return f
+        return None
 
-    def get_folder_by_id(self, folder_id: int, owner: str) -> Optional[FolderRecord]:
-        with self._session() as session:
-            m = session.query(FolderModel).filter_by(
-                id=folder_id, owner=owner
-            ).first()
-            return FolderRecord.from_model(m) if m else None
+    def get_folder_by_id(self, folder_id: int, owner: str, include_trashed: bool = False) -> Optional[FolderRecord]:
+        for f in self.get_all_folders(owner, include_trashed=include_trashed):
+            if f.id == folder_id:
+                return f
+        return None
 
-    def get_child_folders(self, parent_id: Optional[int], owner: str) -> List[FolderRecord]:
+    def get_child_folders(self, parent_id: Optional[int], owner: str, include_trashed: bool = False) -> List[FolderRecord]:
         """Get all direct child folders of the given parent."""
-        with self._session() as session:
-            models = session.query(FolderModel).filter_by(
-                parent_id=parent_id, owner=owner
-            ).order_by(FolderModel.name).all()
-            return [FolderRecord.from_model(m) for m in models]
+        return [f for f in self.get_all_folders(owner, include_trashed=include_trashed) if f.parent_id == parent_id]
+
+    def get_descendant_folder_ids(self, folder_id: int, owner: str, include_trashed: bool = True) -> List[int]:
+        folders = self.get_all_folders(owner, include_trashed=include_trashed)
+        by_parent: Dict[Optional[int], List[int]] = {}
+        for f in folders:
+            by_parent.setdefault(f.parent_id, []).append(f.id)
+        result = []
+        stack = [folder_id]
+        seen = set()
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            result.append(cur)
+            stack.extend(by_parent.get(cur, []))
+        return result
 
     def get_folder_path(self, folder_id: int, owner: str) -> List[FolderRecord]:
         """Return the full path from root to the given folder (breadcrumb chain)."""
+        by_id = {f.id: f for f in self.get_all_folders(owner, include_trashed=True)}
         path = []
         current_id = folder_id
-        while current_id is not None:
-            folder = self.get_folder_by_id(current_id, owner)
+        seen = set()
+        while current_id is not None and current_id not in seen:
+            seen.add(current_id)
+            folder = by_id.get(current_id)
             if folder is None:
                 break
             path.append(folder)
@@ -313,12 +514,94 @@ class Database:
         path.reverse()
         return path
 
-    def get_all_folders(self, owner: str) -> List[FolderRecord]:
+    def get_all_folders(self, owner: str, include_trashed: bool = False) -> List[FolderRecord]:
+        with self._cache_lock:
+            cached = self._folders_cache.get(owner)
+        if cached is None:
+            with self._session() as session:
+                models = session.query(FolderModel).filter_by(
+                    owner=owner
+                ).order_by(FolderModel.name).all()
+                cached = [FolderRecord.from_model(m) for m in models]
+            with self._cache_lock:
+                self._folders_cache[owner] = cached
+        if include_trashed:
+            return list(cached)
+        return [f for f in cached if not f.is_trashed]
+
+    def get_trashed_folders(self, owner: str) -> List[FolderRecord]:
+        return sorted(
+            [f for f in self.get_all_folders(owner, include_trashed=True) if f.is_trashed],
+            key=lambda f: f.trashed_at or 0.0,
+            reverse=True,
+        )
+
+    def set_folder_meta(
+        self,
+        folder_id: int,
+        owner: str,
+        is_pinned: Optional[bool] = None,
+        color: Optional[str] = None,
+    ) -> bool:
         with self._session() as session:
-            models = session.query(FolderModel).filter_by(
-                owner=owner
-            ).order_by(FolderModel.name).all()
-            return [FolderRecord.from_model(m) for m in models]
+            m = session.query(FolderModel).filter_by(id=folder_id, owner=owner).first()
+            if not m:
+                return False
+            if is_pinned is not None:
+                m.is_pinned = bool(is_pinned)
+            if color is not None:
+                m.color = color
+            session.commit()
+        self._invalidate_folders(owner)
+        return True
+
+    def trash_folder(self, folder_id: int, owner: str) -> bool:
+        desc_ids = self.get_descendant_folder_ids(folder_id, owner, include_trashed=True)
+        if not desc_ids:
+            return False
+        now = time.time()
+        with self._session() as session:
+            folders = session.query(FolderModel).filter(
+                FolderModel.id.in_(desc_ids),
+                FolderModel.owner == owner,
+            ).all()
+            folder_names = [f.name for f in folders]
+            for f in folders:
+                f.is_trashed = True
+                f.trashed_at = now
+            if folder_names:
+                session.query(FileModel).filter(
+                    FileModel.folder.in_(folder_names),
+                    FileModel.owner == owner,
+                    FileModel.is_trashed == False,
+                ).update({"is_trashed": True, "trashed_at": now}, synchronize_session=False)
+            session.commit()
+        self._invalidate_folders(owner)
+        self._invalidate_files(owner)
+        return True
+
+    def restore_folder(self, folder_id: int, owner: str) -> bool:
+        desc_ids = self.get_descendant_folder_ids(folder_id, owner, include_trashed=True)
+        if not desc_ids:
+            return False
+        with self._session() as session:
+            folders = session.query(FolderModel).filter(
+                FolderModel.id.in_(desc_ids),
+                FolderModel.owner == owner,
+            ).all()
+            folder_names = [f.name for f in folders]
+            for f in folders:
+                f.is_trashed = False
+                f.trashed_at = None
+            if folder_names:
+                session.query(FileModel).filter(
+                    FileModel.folder.in_(folder_names),
+                    FileModel.owner == owner,
+                ).update({"is_trashed": False, "trashed_at": None}, synchronize_session=False)
+            session.commit()
+        self._invalidate_folders(owner)
+        self._invalidate_files(owner)
+        return True
 
     def delete_folder(self, name: str, owner: str) -> None:
         with self._session() as session:
@@ -326,6 +609,7 @@ class Database:
                 name=name, owner=owner
             ).delete()
             session.commit()
+        self._invalidate_folders(owner)
 
     def rename_folder(self, old_name: str, new_name: str, owner: str) -> None:
         with self._session() as session:
@@ -336,6 +620,8 @@ class Database:
                 folder=old_name, owner=owner
             ).update({"folder": new_name})
             session.commit()
+        self._invalidate_folders(owner)
+        self._invalidate_files(owner)
 
     # --- Users CRUD ----------------------------------------------------------
     def create_user(self, username: str, password_hash: str) -> None:
@@ -362,3 +648,5 @@ class Database:
             session.query(FileModel).filter_by(owner=owner).delete()
             session.query(FolderModel).filter_by(owner=owner).delete()
             session.commit()
+        self._invalidate_folders(owner)
+        self._invalidate_files(owner)

@@ -226,6 +226,16 @@ async def upload_file(
                 db.upsert_file(record)
                 completed = True
 
+                # Pre-generate cover thumbnail / text snippet / archive manifest
+                # while temp_file_path is still on disk (avoids extra Telegram downloads).
+                try:
+                    from core.thumbnails import pregenerate_artifacts
+                    await asyncio.to_thread(
+                        pregenerate_artifacts, temp_file_path, rel_path, new_hash, TEXT_EXTENSIONS
+                    )
+                except Exception as thumb_exc:
+                    log.debug("Thumbnail pregeneration skipped for %s: %s", rel_path, thumb_exc)
+
                 queue.put_nowait({
                     "stage": "done",
                     "progress": 100,
@@ -317,12 +327,179 @@ def list_files(folder_id: int, request: Request):
             "size": f.size,
             "folder": f.folder,
             "chunks": f.chunks,
+            "timestamp": f.timestamp,
             # Content hash → used by the UI to cache-bust previews after a
             # file is re-uploaded with the same name.
             "hash": f.hash,
         }
         for f in files
     ]
+
+
+@router.get("/search")
+def search_vault(request: Request, q: str = "", limit: int = 80):
+    """Fast name-index search across all folders for the current owner."""
+    _, owner, db = _get_context(request)
+    query = (q or "").strip().lower()
+    if not query:
+        return {"files": [], "folders": []}
+
+    from api.folder_routes import _serialize_file
+    all_folders = db.get_all_folders(owner)
+    folder_by_name = {f.name: f for f in all_folders}
+    folder_id_by_name = {f.name: f.id for f in all_folders}
+    matched_folders = [
+        {"id": f.id, "name": f.name, "parent_id": f.parent_id}
+        for f in all_folders
+        if query in f.name.lower()
+    ][:limit]
+
+    all_files = db.get_all_files(owner)
+    matched_files = []
+    for f in all_files:
+        if query in f.path.lower():
+            matched_files.append(_serialize_file(f, folder_id_by_name))
+            if len(matched_files) >= limit:
+                break
+
+    return {"files": matched_files, "folders": matched_folders}
+
+
+@router.get("/views/recent")
+def view_recent(request: Request, limit: int = 100):
+    """Return recently added/opened files across the vault."""
+    from api.folder_routes import _serialize_file
+    _, owner, db = _get_context(request)
+    all_folders = db.get_all_folders(owner)
+    folder_id_by_name = {f.name: f.id for f in all_folders}
+    files = db.get_recent_files(owner, limit=limit)
+    return {"files": [_serialize_file(f, folder_id_by_name) for f in files]}
+
+
+@router.get("/views/starred")
+def view_starred(request: Request):
+    """Return all starred files across the vault."""
+    from api.folder_routes import _serialize_file
+    _, owner, db = _get_context(request)
+    all_folders = db.get_all_folders(owner)
+    folder_id_by_name = {f.name: f.id for f in all_folders}
+    files = db.get_starred_files(owner)
+    return {"files": [_serialize_file(f, folder_id_by_name) for f in files]}
+
+
+@router.get("/views/trash")
+def view_trash(request: Request):
+    """Return trashed folders and trashed files."""
+    from api.folder_routes import _serialize_file
+    _, owner, db = _get_context(request)
+    all_folders = db.get_all_folders(owner, include_trashed=True)
+    folder_id_by_name = {f.name: f.id for f in all_folders}
+    trashed_folders = db.get_trashed_folders(owner)
+    trashed_files = db.get_trashed_files(owner)
+    return {
+        "folders": [
+            {"id": f.id, "name": f.name, "parent_id": f.parent_id, "trashed_at": f.trashed_at}
+            for f in trashed_folders
+        ],
+        "files": [_serialize_file(f, folder_id_by_name) for f in trashed_files],
+    }
+
+
+@router.post("/files/star")
+async def star_file_endpoint(request: Request):
+    _, owner, db = _get_context(request)
+    body = await request.json()
+    folder_id = body.get("folder_id")
+    file_id = body.get("file_id")
+    starred = bool(body.get("starred", True))
+    folder = _resolve_folder(db, int(folder_id), owner)
+    if not db.star_file(file_id, folder.name, owner, starred):
+        raise HTTPException(status_code=404, detail="File not found")
+    return {"starred": starred}
+
+
+@router.post("/files/touch")
+async def touch_file_endpoint(request: Request):
+    _, owner, db = _get_context(request)
+    body = await request.json()
+    folder_id = body.get("folder_id")
+    file_id = body.get("file_id")
+    folder = _resolve_folder(db, int(folder_id), owner)
+    db.touch_file_opened(file_id, folder.name, owner)
+    return {"ok": True}
+
+
+@router.post("/files/rename")
+async def rename_file_endpoint(request: Request):
+    _, owner, db = _get_context(request)
+    body = await request.json()
+    folder_id = int(body.get("folder_id"))
+    file_id = body.get("file_id", "")
+    new_name = _sanitize_filename(body.get("new_name", ""))
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Valid new filename required")
+    folder = _resolve_folder(db, folder_id, owner)
+    try:
+        if not db.rename_file(file_id, folder.name, owner, new_name):
+            raise HTTPException(status_code=404, detail="File not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"message": "File renamed", "new_name": new_name}
+
+
+@router.post("/files/move")
+async def move_file_endpoint(request: Request):
+    _, owner, db = _get_context(request)
+    body = await request.json()
+    src_folder_id = int(body.get("src_folder_id"))
+    dst_folder_id = int(body.get("dst_folder_id"))
+    file_id = body.get("file_id", "")
+    src_folder = _resolve_folder(db, src_folder_id, owner)
+    dst_folder = _resolve_folder(db, dst_folder_id, owner)
+    try:
+        if not db.move_file(file_id, src_folder.name, dst_folder.name, owner):
+            raise HTTPException(status_code=404, detail="File not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"message": f"Moved to {dst_folder.name}", "dst_folder_id": dst_folder.id}
+
+
+@router.post("/files/restore")
+async def restore_file_endpoint(request: Request):
+    _, owner, db = _get_context(request)
+    body = await request.json()
+    folder_id = int(body.get("folder_id"))
+    file_id = body.get("file_id", "")
+    folder = db.get_folder_by_id(folder_id, owner, include_trashed=True)
+    if not folder:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    if not db.restore_file(file_id, folder.name, owner):
+        raise HTTPException(status_code=404, detail="File not found")
+    return {"message": "File restored"}
+
+
+@router.post("/trash/empty")
+async def empty_trash_endpoint(request: Request):
+    """Permanently delete all trashed files and folders from Telegram + DB."""
+    storage, owner, db = _get_context(request)
+    trashed_files = db.get_trashed_files(owner)
+    for tf in trashed_files:
+        try:
+            if tf.msg_ids:
+                await storage.delete_file(tf.folder, tf.msg_ids)
+            db.delete_file(tf.path, tf.folder, owner)
+        except Exception as exc:
+            log.warning("Failed deleting trashed file %s: %s", tf.path, exc)
+
+    trashed_folders = db.get_trashed_folders(owner)
+    for tfl in trashed_folders:
+        try:
+            await storage.delete_folder(tfl.name)
+            db.delete_folder(tfl.name, owner)
+        except Exception as exc:
+            log.warning("Failed deleting trashed folder %s: %s", tfl.name, exc)
+
+    return {"message": "Trash emptied"}
 
 
 def cleanup_file_task(path: Path):
@@ -450,6 +627,8 @@ IMAGE_TYPES = {
 VIDEO_TYPES = {
     ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
     ".mkv": "video/x-matroska", ".m4v": "video/mp4",
+    ".avi": "video/x-msvideo", ".flv": "video/x-flv", ".wmv": "video/x-ms-wmv",
+    ".mpeg": "video/mpeg", ".mpg": "video/mpeg", ".3gp": "video/3gpp",
 }
 AUDIO_TYPES = {
     ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
@@ -643,18 +822,25 @@ async def preview_file(
 
 
 @router.delete("/folders/{folder_id:int}/files/{file_id:path}")
-async def delete_file(folder_id: int, file_id: str, request: Request):
-    """Deletes a file from the storage backend and database."""
+async def delete_file(folder_id: int, file_id: str, request: Request, permanent: int = 0):
+    """Moves a file to Trash by default, or permanently deletes from Telegram when permanent=1."""
     storage, owner, db = _get_context(request)
-    folder = _resolve_folder(db, folder_id, owner)
+    folder = db.get_folder_by_id(folder_id, owner, include_trashed=True)
+    if not folder:
+        raise HTTPException(status_code=404, detail=f"Folder with id '{folder_id}' not found")
     folder_name = folder.name
 
-    record = db.get_file(file_id, folder_name, owner)
+    record = db.get_file(file_id, folder_name, owner, include_trashed=True)
     if not record:
         raise HTTPException(status_code=404, detail="File not found")
 
+    if not permanent:
+        db.trash_file(file_id, folder_name, owner)
+        return {"message": "Moved to Trash", "trashed": True}
+
     try:
-        await storage.delete_file(folder_name, record.msg_ids)
+        if record.msg_ids:
+            await storage.delete_file(folder_name, record.msg_ids)
         db.delete_file(file_id, folder_name, owner)
     except HTTPException:
         raise
@@ -662,4 +848,283 @@ async def delete_file(folder_id: int, file_id: str, request: Request):
         log.exception("Delete failed for %s", file_id)
         raise HTTPException(status_code=500, detail=f"Delete failed: {exc}")
 
-    return {"message": "File deleted successfully"}
+    return {"message": "File permanently deleted", "trashed": False}
+
+
+# ──────────────────────────────────────────────────────────────
+#  Cover-art thumbnails, file peek & archive entry inspection
+# ──────────────────────────────────────────────────────────────
+LAZY_THUMB_MAX_BYTES = 50 * 1024 * 1024   # 50 MB cap for lazy thumbnail fetch
+LAZY_ARCHIVE_MAX_BYTES = 80 * 1024 * 1024  # 80 MB cap for lazy archive listing
+
+
+async def _ensure_local_file_for_inspection(storage, folder_name: str, record, file_id: str, max_bytes: int) -> tuple[Optional[Path], bool]:
+    """Return (local_path, should_unlink) for a stored file, downloading only if needed."""
+    from core.thumbnails import find_existing_local_source, materialize_bytes_from_storage
+
+    existing = find_existing_local_source(file_id, record.hash or "", record.size)
+    if existing is not None:
+        return existing, False
+
+    if record.size > max_bytes:
+        return None, False
+
+    data = await materialize_bytes_from_storage(storage, folder_name, record, file_id)
+    if not data:
+        return None, False
+
+    safe_suffix = "".join(Path(file_id).suffixes[-2:]) if Path(file_id).suffix else ""
+    tmp_path = TEMP_DIR / f"inspect_{uuid4().hex}{safe_suffix}"
+    tmp_path.write_bytes(data)
+    return tmp_path, True
+
+
+@router.get("/folders/{folder_id:int}/thumbnail/{file_id:path}")
+async def get_thumbnail(folder_id: int, file_id: str, request: Request, hq: int = 0):
+    """Return cached cover-art thumbnail (or lazily generate and cache it)."""
+    from core.thumbnails import (
+        IMAGE_EXTS, SVG_EXTS, VIDEO_EXTS, AUDIO_EXTS, PDF_EXTS, OFFICE_EXTS,
+        cache_key, extract_video_first_frame_from_storage, find_cached_thumbnail,
+        find_existing_local_source, get_gen_lock, has_none_sentinel,
+        pregenerate_artifacts, thumb_paths,
+    )
+
+    storage, owner, db = _get_context(request)
+    folder = _resolve_folder(db, folder_id, owner)
+    record = db.get_file(file_id, folder.name, owner)
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    ext = Path(file_id).suffix.lower()
+    if ext not in (IMAGE_EXTS | SVG_EXTS | VIDEO_EXTS | AUDIO_EXTS | PDF_EXTS | OFFICE_EXTS):
+        return Response(status_code=204)
+
+    key = cache_key(record.hash or "", file_id)
+    cached = find_cached_thumbnail(key, hq=bool(hq))
+    if cached:
+        media = "image/svg+xml" if cached.suffix == ".svg" else "image/webp"
+        return FileResponse(cached, media_type=media, headers={"Cache-Control": "public, max-age=86400"})
+
+    if has_none_sentinel(key):
+        return Response(status_code=204)
+
+    if not record.msg_ids or record.size == 0:
+        return Response(status_code=204)
+
+    lock = get_gen_lock(key)
+    async with lock:
+        cached = find_cached_thumbnail(key, hq=bool(hq))
+        if cached:
+            media = "image/svg+xml" if cached.suffix == ".svg" else "image/webp"
+            return FileResponse(cached, media_type=media, headers={"Cache-Control": "public, max-age=86400"})
+        if has_none_sentinel(key):
+            return Response(status_code=204)
+
+        if ext in VIDEO_EXTS:
+            dest_webp, _, none_p = thumb_paths(key)
+            local_vid = find_existing_local_source(file_id, record.hash or "", record.size)
+            if local_vid is not None:
+                await asyncio.to_thread(
+                    pregenerate_artifacts, local_vid, file_id, record.hash or "", TEXT_EXTENSIONS
+                )
+            else:
+                await extract_video_first_frame_from_storage(
+                    storage, folder.name, record, file_id, dest_webp
+                )
+            cached = find_cached_thumbnail(key, hq=bool(hq))
+            if cached:
+                return FileResponse(cached, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+            none_p.touch(exist_ok=True)
+            return Response(status_code=204)
+
+        local_path, should_unlink = await _ensure_local_file_for_inspection(
+            storage, folder.name, record, file_id, LAZY_THUMB_MAX_BYTES
+        )
+        if local_path is None:
+            return Response(status_code=204)
+        try:
+            await asyncio.to_thread(
+                pregenerate_artifacts, local_path, file_id, record.hash or "", TEXT_EXTENSIONS
+            )
+        finally:
+            if should_unlink:
+                local_path.unlink(missing_ok=True)
+
+        cached = find_cached_thumbnail(key, hq=bool(hq))
+        if cached:
+            media = "image/svg+xml" if cached.suffix == ".svg" else "image/webp"
+            return FileResponse(cached, media_type=media, headers={"Cache-Control": "public, max-age=86400"})
+
+        _, _, none_p = thumb_paths(key)
+        if ext in AUDIO_EXTS:
+            none_p.touch(exist_ok=True)
+        return Response(status_code=204)
+
+
+@router.post("/folders/{folder_id:int}/thumbnail/{file_id:path}")
+async def upload_thumbnail(
+    folder_id: int,
+    file_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+):
+    """Store a browser-captured cover thumbnail (e.g. from video frame playback)."""
+    from core.thumbnails import save_uploaded_thumbnail
+
+    _, owner, db = _get_context(request)
+    folder = _resolve_folder(db, folder_id, owner)
+    record = db.get_file(file_id, folder.name, owner)
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    raw = await file.read(512 * 1024 + 1)
+    if len(raw) > 512 * 1024:
+        raise HTTPException(status_code=413, detail="Thumbnail too large")
+
+    saved = await asyncio.to_thread(save_uploaded_thumbnail, raw, record.hash or "", file_id)
+    if not saved:
+        raise HTTPException(status_code=400, detail="Invalid thumbnail image")
+    return {"status": "cached"}
+
+
+@router.get("/folders/{folder_id:int}/peek/{file_id:path}")
+async def peek_file(folder_id: int, file_id: str, request: Request):
+    """Return lightweight content preview metadata: text lines, audio tags, slides, or archive entries."""
+    from core.thumbnails import (
+        AUDIO_EXTS, OFFICE_EXTS, SNIPPET_MAX_BYTES, cache_key, extract_text_peek_from_bytes,
+        get_archive_kind, get_gen_lock, materialize_bytes_from_storage,
+        pregenerate_artifacts, read_peek_cache, write_peek_cache,
+    )
+
+    storage, owner, db = _get_context(request)
+    folder = _resolve_folder(db, folder_id, owner)
+    record = db.get_file(file_id, folder.name, owner)
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    key = cache_key(record.hash or "", file_id)
+    cached = read_peek_cache(key)
+    if cached is not None:
+        return cached
+
+    ext = Path(file_id).suffix.lower()
+    is_text = ext in TEXT_EXTENSIONS or ext == ""
+    is_archive = get_archive_kind(file_id) is not None
+    is_audio = ext in AUDIO_EXTS
+    is_office = ext in OFFICE_EXTS
+    is_video = ext in VIDEO_TYPES
+
+    if is_video:
+        from core.thumbnails import extract_video_first_frame_from_storage, find_existing_local_source, thumb_paths
+        local_vid = find_existing_local_source(file_id, record.hash or "", record.size)
+        dest_webp, _, _ = thumb_paths(key)
+        if local_vid is not None:
+            await asyncio.to_thread(
+                pregenerate_artifacts, local_vid, file_id, record.hash or "", TEXT_EXTENSIONS
+            )
+        else:
+            await extract_video_first_frame_from_storage(
+                storage, folder.name, record, file_id, dest_webp
+            )
+        return read_peek_cache(key) or {"kind": "video"}
+
+    if not (is_text or is_archive or is_audio or is_office):
+        return {"kind": "none"}
+
+    if not record.msg_ids or record.size == 0:
+        return {"kind": "text", "language": "Empty", "lines": [], "sample_lines": 0, "truncated": False} if is_text else {"kind": "none"}
+
+    lock = get_gen_lock(key)
+    async with lock:
+        cached = read_peek_cache(key)
+        if cached is not None:
+            return cached
+
+        if is_text:
+            raw = await materialize_bytes_from_storage(
+                storage, folder.name, record, file_id, max_bytes=SNIPPET_MAX_BYTES
+            )
+            peek = extract_text_peek_from_bytes(raw, file_id)
+            write_peek_cache(key, peek)
+            return peek
+
+        max_cap = LAZY_ARCHIVE_MAX_BYTES if (is_archive or is_office) else LAZY_THUMB_MAX_BYTES
+        local_path, should_unlink = await _ensure_local_file_for_inspection(
+            storage, folder.name, record, file_id, max_cap
+        )
+        if local_path is None:
+            return {
+                "kind": "archive" if is_archive else ("office" if is_office else "audio"),
+                "too_large_for_peek": True,
+                "entries": [],
+                "total_entries": 0,
+                "total_uncompressed": 0,
+            }
+        try:
+            await asyncio.to_thread(
+                pregenerate_artifacts, local_path, file_id, record.hash or "", TEXT_EXTENSIONS
+            )
+        finally:
+            if should_unlink:
+                local_path.unlink(missing_ok=True)
+
+        return read_peek_cache(key) or {"kind": "none"}
+
+
+@router.get("/folders/{folder_id:int}/archive-entry/{file_id:path}")
+async def read_archive_entry(
+    folder_id: int,
+    file_id: str,
+    request: Request,
+    entry: str,
+    download: int = 0,
+):
+    """Stream/preview a single entry inside a .zip, .tar*, or .7z archive."""
+    from core.thumbnails import extract_archive_entry_bytes, get_archive_kind
+
+    storage, owner, db = _get_context(request)
+    folder = _resolve_folder(db, folder_id, owner)
+    record = db.get_file(file_id, folder.name, owner)
+    if not record:
+        raise HTTPException(status_code=404, detail="Archive not found")
+
+    if not get_archive_kind(file_id):
+        raise HTTPException(status_code=400, detail="Unsupported archive format")
+
+    local_path, should_unlink = await _ensure_local_file_for_inspection(
+        storage, folder.name, record, file_id, LAZY_ARCHIVE_MAX_BYTES
+    )
+    if local_path is None:
+        raise HTTPException(status_code=413, detail="Archive is larger than 80 MB; download the full archive instead.")
+
+    try:
+        data = await asyncio.to_thread(extract_archive_entry_bytes, local_path, file_id, entry)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Entry not found in archive")
+    except IsADirectoryError:
+        raise HTTPException(status_code=400, detail="Cannot preview a directory entry")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        if should_unlink:
+            local_path.unlink(missing_ok=True)
+
+    entry_name = Path(entry).name or "entry"
+    quoted = quote(entry_name)
+    ascii_name = entry_name.encode("ascii", "ignore").decode("ascii").replace('"', "") or "entry"
+
+    if download:
+        media_type = "application/octet-stream"
+        disp = "attachment"
+    else:
+        media_type = _get_media_type(entry_name)
+        disp = "inline"
+
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'{disp}; filename="{ascii_name}"; filename*=UTF-8\'\'{quoted}',
+        },
+    )
